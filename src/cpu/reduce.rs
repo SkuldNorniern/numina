@@ -80,7 +80,7 @@ impl Kernel for Reduce<'_> {
 
     fn run<T: Num>(self) -> Result<Array> {
         let g = group::<T>(&self.a, &self.axes, self.keepdim)?;
-        if g.inner == 0 && matches!(self.op, ReduceOp::Max | ReduceOp::Min) {
+        if g.inner == 0 && g.outer != 0 && matches!(self.op, ReduceOp::Max | ReduceOp::Min) {
             return Err(NuminaError::InvalidOperand { op: self.op.name() });
         }
         let mut out = Array::zeros(T::DTYPE, g.shape.clone())?;
@@ -117,7 +117,7 @@ impl Kernel for ArgReduce<'_> {
     fn run<T: Num>(self) -> Result<Array> {
         let name = if self.largest { "argmax" } else { "argmin" };
         let g = group::<T>(&self.a, &[self.axis], self.keepdim)?;
-        if g.inner == 0 {
+        if g.inner == 0 && g.outer != 0 {
             return Err(NuminaError::InvalidOperand { op: name });
         }
         let mut out = Array::zeros(DType::I64, g.shape.clone())?;
@@ -203,12 +203,12 @@ pub fn mean(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Resul
     reduce(ReduceOp::Mean, a, axes, keepdim)
 }
 
-/// Maximum over `axes`, NaN when any element is NaN. An empty reduced extent is an error.
+/// Maximum over `axes`, NaN when any element is NaN. An empty reduced extent is an error unless the result is empty too.
 pub fn max(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Result<Array> {
     reduce(ReduceOp::Max, a, axes, keepdim)
 }
 
-/// Minimum over `axes`, NaN when any element is NaN. An empty reduced extent is an error.
+/// Minimum over `axes`, NaN when any element is NaN. An empty reduced extent is an error unless the result is empty too.
 pub fn min(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Result<Array> {
     reduce(ReduceOp::Min, a, axes, keepdim)
 }
@@ -218,12 +218,14 @@ pub fn prod(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Resul
     reduce(ReduceOp::Prod, a, axes, keepdim)
 }
 
-/// Index of the first maximum along `axis` as `i64`. The first NaN wins when present.
+/// Index of the first maximum along `axis` as `i64`. The first NaN wins when present. An empty
+/// axis is an error unless the result is empty too.
 pub fn argmax(a: &(impl NdArray + ?Sized), axis: usize, keepdim: bool) -> Result<Array> {
     arg_reduce(true, a, axis, keepdim)
 }
 
-/// Index of the first minimum along `axis` as `i64`. The first NaN wins when present.
+/// Index of the first minimum along `axis` as `i64`. The first NaN wins when present. An empty
+/// axis is an error unless the result is empty too.
 pub fn argmin(a: &(impl NdArray + ?Sized), axis: usize, keepdim: bool) -> Result<Array> {
     arg_reduce(false, a, axis, keepdim)
 }
@@ -314,6 +316,32 @@ mod tests {
             sum(&e, &[1], false).unwrap().to_vec::<f32>().unwrap(),
             [0.0, 0.0]
         );
+        assert!(matches!(
+            argmax(&e, 1, false),
+            Err(NuminaError::InvalidOperand { .. })
+        ));
+    }
+
+    #[test]
+    fn empty_output_needs_no_reduced_extent() {
+        for dims in [[0, 0], [0, 3], [3, 0]] {
+            let e = Array::zeros(DType::F32, shape(dims)).unwrap();
+            if dims[0] == 3 {
+                assert!(max(&e, &[1], false).is_err());
+                continue;
+            }
+            for keepdim in [false, true] {
+                let want: &[usize] = match (dims[0], keepdim) {
+                    (_, true) => &[0, 1],
+                    _ => &[0],
+                };
+                assert_eq!(max(&e, &[1], keepdim).unwrap().shape().dims(), want);
+                assert_eq!(min(&e, &[1], keepdim).unwrap().shape().dims(), want);
+                let arg = argmax(&e, 1, keepdim).unwrap();
+                assert_eq!((arg.dtype(), arg.shape().dims()), (DType::I64, want));
+                assert_eq!(argmin(&e, 1, keepdim).unwrap().numel(), 0);
+            }
+        }
     }
 
     #[test]
