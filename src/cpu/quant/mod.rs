@@ -1,5 +1,7 @@
 //! Dequantization of GGUF block dtypes to floats.
 
+#[allow(dead_code)]
+mod grids;
 mod kquants;
 mod legacy;
 

@@ -65,3 +65,5 @@ input.
 ## License
 
 Apache-2.0
+
+Third party: the quantization grid tables in `src/cpu/quant/grids.rs` come from ggml (MIT, see `LICENSE-ggml`).
