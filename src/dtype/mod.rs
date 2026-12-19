@@ -3,7 +3,7 @@
 mod element;
 mod types;
 
-pub use element::{Element, Float};
+pub use element::{Element, Float, as_bytes};
 pub use types::{BFloat16, Complex32, Complex64, Complex128, Float8E4M3Fn, Float8E5M2, Float16};
 
 use crate::error::{NuminaError, Result};
@@ -56,7 +56,7 @@ const fn info(
 
 /// Element type of an array. The numeric ids are stable and safe to serialize.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
 pub enum DType {

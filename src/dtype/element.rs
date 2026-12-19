@@ -12,6 +12,13 @@ pub unsafe trait Element: Copy + Send + Sync + 'static {
     const DTYPE: DType;
 }
 
+/// View elements as their little-endian bytes.
+pub fn as_bytes<T: Element>(data: &[T]) -> &[u8] {
+    // SAFETY: `Element` types have no padding, so every byte of `data` is initialised, and
+    // `u8` has alignment 1.
+    unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data)) }
+}
+
 /// A floating point [`Element`] convertible through `f32`.
 pub trait Float: Element {
     /// Convert from `f32`, rounding to nearest even where precision is lost.
@@ -78,3 +85,15 @@ macro_rules! float_wrapper {
 }
 
 float_wrapper!(Float16, BFloat16, Float8E4M3Fn, Float8E5M2);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_bytes_matches_le_bytes() {
+        let data = [1.5f32, -2.0];
+        let expected: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(as_bytes(&data), expected.as_slice());
+    }
+}
