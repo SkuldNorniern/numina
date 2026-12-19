@@ -17,6 +17,7 @@
 pub mod array;
 pub mod dtype;
 pub mod ops;
+pub mod storage;
 pub mod reductions;
 pub mod sorting;
 
