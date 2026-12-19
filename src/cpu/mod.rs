@@ -16,7 +16,7 @@ mod compare;
 mod elementwise;
 mod matmul;
 mod num;
-mod quant;
+pub mod quant;
 mod reduce;
 mod simd;
 mod softmax;

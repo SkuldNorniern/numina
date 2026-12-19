@@ -2,6 +2,7 @@
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+mod dot;
 mod grids;
 mod iquants;
 mod kquants;
@@ -12,6 +13,8 @@ use super::simd;
 use crate::array::{Array, NdArray};
 use crate::dtype::{BFloat16, DType, DTypeKind, Float16};
 use crate::error::{NuminaError, Result};
+
+pub use dot::{Q8Row, dot_row, has_fast_dot, matmul, matvec};
 
 const TILE: usize = 2048;
 
