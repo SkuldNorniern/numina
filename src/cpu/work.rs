@@ -65,3 +65,22 @@ pub(super) fn finish(out: Array, dtype: DType) -> Result<Array> {
     }
     cast_view(&host_view("cpu", &out)?, dtype)
 }
+
+pub(super) fn axis_last(rank: usize, axis: usize) -> Vec<usize> {
+    (0..rank).filter(|&i| i != axis).chain([axis]).collect()
+}
+
+pub(super) fn from_axis_last<T: Element>(
+    data: Vec<T>,
+    dims: &[usize],
+    perm: &[usize],
+) -> Result<Array> {
+    let moved: Vec<usize> = perm.iter().map(|&i| dims[i]).collect();
+    let mut inverse = vec![0; perm.len()];
+    for (at, &i) in perm.iter().enumerate() {
+        inverse[i] = at;
+    }
+    Array::from_vec(crate::layout::Shape::new(moved)?, data)?
+        .permute(&inverse)?
+        .contiguous()
+}

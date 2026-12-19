@@ -18,6 +18,8 @@ mod matmul;
 mod num;
 mod reduce;
 mod simd;
+mod softmax;
+mod sort;
 mod work;
 
 pub use cast::cast;
@@ -29,3 +31,5 @@ pub use elementwise::{
 };
 pub use matmul::matmul;
 pub use reduce::{argmax, argmin, max, mean, min, prod, sum};
+pub use softmax::{log_softmax, softmax};
+pub use sort::{argsort, sort};
