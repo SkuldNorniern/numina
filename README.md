@@ -38,6 +38,27 @@ fn main() -> numina::Result<()> {
 - `Float16`, `BFloat16`, `Float8E4M3Fn`, `Float8E5M2`: 16 and 8 bit float types
   that round to nearest even.
 
+## CPU ops
+
+`numina::cpu` holds reference ops on host arrays. They are not part of the stable
+contract. Inputs are any `NdArray` with host bytes and any strided layout, outputs
+are new contiguous `Array`s.
+
+- Elementwise with NumPy broadcasting: `add`, `sub`, `mul`, `div`, `maximum`,
+  `minimum`, `pow`, each with a `_scalar` variant.
+- Unary: `neg`, `abs`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tanh`, `sigmoid`,
+  `relu`, `gelu` (tanh approximation), `silu`.
+- `eq`, `ne`, `lt`, `le`, `gt`, `ge` give bool arrays, `select` is NumPy `where`.
+- `sum`, `mean`, `max`, `min`, `prod` over an axis list with `keepdim`, and
+  `argmax`, `argmin` over one axis.
+- `matmul` with batch broadcasting and NumPy rules for 1-D operands.
+- `cast`, `softmax`, `log_softmax`, `sort`, `argsort`.
+
+`f16`, `bf16` and the 8-bit floats compute in `f32` and round once. Integers wrap.
+`f32` uses AVX2 and FMA on x86_64 (F16C for `f16` casts) and NEON on aarch64,
+chosen at runtime, with a scalar fallback. Set `NUMINA_NO_SIMD=1` to force the
+scalar path.
+
 Every fallible call returns `NuminaError`. Library code does not panic on bad
 input.
 
