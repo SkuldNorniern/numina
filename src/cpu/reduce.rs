@@ -30,9 +30,11 @@ impl ReduceOp {
 fn normalize(axes: &[usize], rank: usize) -> Result<Vec<usize>> {
     let mut axes = axes.to_vec();
     axes.sort_unstable();
-    axes.dedup();
     if let Some(&axis) = axes.iter().find(|&&axis| axis >= rank) {
         return Err(NuminaError::AxisOutOfRange { axis, rank });
+    }
+    if let Some(pair) = axes.windows(2).find(|pair| pair[0] == pair[1]) {
+        return Err(NuminaError::DuplicateAxis { axis: pair[0] });
     }
     Ok(axes)
 }
@@ -192,7 +194,7 @@ fn arg_reduce(
     dispatch(op, view.dtype(), kernel)
 }
 
-/// Sum over `axes`, which reduces nothing when empty. Floats accumulate in blocked lanes of their
+/// Sum over `axes`, which reduces nothing when empty. Repeating an axis is an error. Floats accumulate in blocked lanes of their
 /// own width, `f16`-like types in `f32`; integers wrap.
 pub fn sum(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Result<Array> {
     reduce(ReduceOp::Sum, a, axes, keepdim)
@@ -320,6 +322,25 @@ mod tests {
             argmax(&e, 1, false),
             Err(NuminaError::InvalidOperand { .. })
         ));
+    }
+
+    #[test]
+    fn duplicate_axes_are_rejected() {
+        let a = iota([2, 3, 4]);
+        for axes in [&[1, 1][..], &[2, 0, 2]] {
+            assert!(matches!(
+                sum(&a, axes, false),
+                Err(NuminaError::DuplicateAxis { .. })
+            ));
+            assert!(matches!(
+                max(&a, axes, true),
+                Err(NuminaError::DuplicateAxis { .. })
+            ));
+        }
+        let dup = sum(&a, &[1, 1], false).unwrap_err();
+        assert_eq!(dup, NuminaError::DuplicateAxis { axis: 1 });
+        let far = sum(&a, &[5, 5], false).unwrap_err();
+        assert_eq!(far, NuminaError::AxisOutOfRange { axis: 5, rank: 3 });
     }
 
     #[test]

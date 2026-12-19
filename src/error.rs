@@ -45,6 +45,11 @@ pub enum NuminaError {
         /// Rank of the array.
         rank: usize,
     },
+    /// An axis appears more than once in an axis list.
+    DuplicateAxis {
+        /// Repeated axis.
+        axis: usize,
+    },
     /// An index is outside the shape.
     IndexOutOfRange {
         /// Offending index.
@@ -152,6 +157,7 @@ impl fmt::Display for NuminaError {
             Self::AxisOutOfRange { axis, rank } => {
                 write!(f, "axis {axis} out of range for rank {rank}")
             }
+            Self::DuplicateAxis { axis } => write!(f, "axis {axis} appears more than once"),
             Self::IndexOutOfRange { index, shape } => {
                 write!(f, "index {index:?} out of range for shape {shape:?}")
             }
