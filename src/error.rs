@@ -122,6 +122,11 @@ pub enum NuminaError {
         /// Operation name.
         op: &'static str,
     },
+    /// A scalar is not representable in the integer dtype of the array.
+    ScalarOutOfRange {
+        /// Integer dtype of the array.
+        dtype: DType,
+    },
     /// A view reaches past its storage.
     ViewOutOfBounds {
         /// One past the last byte the view touches.
@@ -182,6 +187,9 @@ impl fmt::Display for NuminaError {
             Self::Misaligned { align } => write!(f, "bytes are not aligned to {align}"),
             Self::InvalidBitPattern { dtype } => write!(f, "invalid bit pattern for {dtype}"),
             Self::InvalidOperand { op } => write!(f, "invalid operand for {op}"),
+            Self::ScalarOutOfRange { dtype } => {
+                write!(f, "scalar is not an integer in the range of {dtype}")
+            }
             Self::ViewOutOfBounds {
                 span_end,
                 storage_len,

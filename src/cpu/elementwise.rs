@@ -249,9 +249,33 @@ pub fn binary(
     finish(dispatch(op.name(), promoted(dtype), kernel)?, dtype)
 }
 
-/// Elementwise `op` over `a` and the scalar `s`, converted to the dtype of `a`.
+fn check_scalar(dtype: DType, s: f64) -> Result<()> {
+    let bits = match dtype {
+        DType::I8 | DType::U8 => 8,
+        DType::I16 | DType::U16 => 16,
+        DType::I32 | DType::U32 => 32,
+        DType::I64 | DType::U64 => 64,
+        _ => return Ok(()),
+    };
+    let signed = matches!(dtype, DType::I8 | DType::I16 | DType::I32 | DType::I64);
+    let (low, high) = if signed {
+        let half = 2f64.powi(bits - 1);
+        (-half, half)
+    } else {
+        (0.0, 2f64.powi(bits))
+    };
+    if s.is_finite() && s.fract() == 0.0 && s >= low && s < high {
+        Ok(())
+    } else {
+        Err(NuminaError::ScalarOutOfRange { dtype })
+    }
+}
+
+/// Elementwise `op` over `a` and the scalar `s`, converted to the dtype of `a`. Integer arrays
+/// need an integral `s` inside their range.
 pub fn binary_scalar(op: BinaryOp, a: &(impl NdArray + ?Sized), s: f64) -> Result<Array> {
     let dtype = a.dtype();
+    check_scalar(dtype, s)?;
     let wa = Work::new(op.name(), a)?;
     let kernel = BinaryScalar {
         op,
@@ -467,6 +491,35 @@ mod tests {
         );
         assert!(matches!(exp(&a), Err(NuminaError::UnsupportedDType { .. })));
         assert_eq!(relu(&a).unwrap().to_vec::<i32>().unwrap(), [i32::MAX, 7, 0]);
+    }
+
+    #[test]
+    fn integer_scalars_must_fit() {
+        let a = Array::from_slice(shape([2]), &[1i8, -2]).unwrap();
+        let bad = [1.5, 128.0, -129.0, f64::NAN, f64::INFINITY, 1e30];
+        for s in bad {
+            assert!(
+                matches!(
+                    add_scalar(&a, s),
+                    Err(NuminaError::ScalarOutOfRange { dtype: DType::I8 })
+                ),
+                "{s}"
+            );
+        }
+        let ok = add_scalar(&a, 127.0).unwrap().to_vec::<i8>().unwrap();
+        assert_eq!(ok, [-128, 125]);
+        assert!(add_scalar(&a, -128.0).is_ok());
+        let u = Array::from_slice(shape([1]), &[1u8]).unwrap();
+        assert!(add_scalar(&u, -1.0).is_err());
+        assert!(add_scalar(&u, 255.0).is_ok());
+        assert!(add_scalar(&u, 256.0).is_err());
+        let w = Array::from_slice(shape([1]), &[1u64]).unwrap();
+        assert!(add_scalar(&w, 2f64.powi(64)).is_err());
+        assert!(add_scalar(&w, 2f64.powi(63)).is_ok());
+        let i = Array::from_slice(shape([1]), &[1i64]).unwrap();
+        assert!(add_scalar(&i, -(2f64.powi(63))).is_ok());
+        assert!(add_scalar(&i, 2f64.powi(63)).is_err());
+        assert!(add_scalar(&f32s([1], &[1.0]), 1.5).is_ok());
     }
 
     #[test]
