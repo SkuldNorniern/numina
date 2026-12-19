@@ -14,6 +14,7 @@
 mod cast;
 mod compare;
 mod elementwise;
+mod matmul;
 mod num;
 mod reduce;
 mod simd;
@@ -26,4 +27,5 @@ pub use elementwise::{
     gelu, log, maximum, maximum_scalar, minimum, minimum_scalar, mul, mul_scalar, neg, pow,
     pow_scalar, relu, sigmoid, silu, sin, sqrt, sub, sub_scalar, tanh, unary,
 };
+pub use matmul::matmul;
 pub use reduce::{argmax, argmin, max, mean, min, prod, sum};

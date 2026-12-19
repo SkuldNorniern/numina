@@ -1,4 +1,5 @@
 use super::elementwise::{BinaryOp, UnaryOp};
+use super::matmul::{Blocking, gemm};
 use super::simd;
 use crate::dtype::{DType, Element};
 use crate::error::{NuminaError, Result};
@@ -57,6 +58,10 @@ pub(super) trait Num: Element + PartialOrd {
         for (o, &x) in out.iter_mut().zip(x) {
             *o = Self::unary(op, x);
         }
+    }
+
+    fn gemm(dims: (usize, usize, usize), a: &[Self], b: &[Self], c: &mut [Self]) {
+        gemm(dims, a, b, c, &Blocking::scalar());
     }
 
     fn sum_slice(x: &[Self]) -> Self {
