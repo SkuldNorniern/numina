@@ -107,6 +107,16 @@ pub enum NuminaError {
         /// Requested alignment.
         align: usize,
     },
+    /// Bytes are not aligned for the requested element type.
+    Misaligned {
+        /// Required alignment in bytes.
+        align: usize,
+    },
+    /// Bytes hold a value that is invalid for the dtype.
+    InvalidBitPattern {
+        /// Dtype that rejected the bytes.
+        dtype: DType,
+    },
     /// A view reaches past its storage.
     ViewOutOfBounds {
         /// One past the last byte the view touches.
@@ -145,10 +155,10 @@ impl fmt::Display for NuminaError {
                 "slice {start}..{end} out of range for axis {axis} of extent {dim}"
             ),
             Self::DTypeMismatch { expected, got } => {
-                write!(f, "dtype mismatch: expected {expected:?}, got {got:?}")
+                write!(f, "dtype mismatch: expected {expected}, got {got}")
             }
             Self::UnsupportedDType { op, dtype } => {
-                write!(f, "{op} does not support dtype {dtype:?}")
+                write!(f, "{op} does not support dtype {dtype}")
             }
             Self::UnknownDTypeId(id) => write!(f, "unknown dtype id {id}"),
             Self::ByteLength { expected, got } => {
@@ -159,11 +169,13 @@ impl fmt::Display for NuminaError {
                 write!(f, "bytes at {location} are not host accessible")
             }
             Self::BlockAlignment { dtype, elems } => {
-                write!(f, "{elems} elements are not block aligned for {dtype:?}")
+                write!(f, "{elems} elements are not block aligned for {dtype}")
             }
             Self::Allocation { bytes, align } => {
                 write!(f, "cannot allocate {bytes} bytes aligned to {align}")
             }
+            Self::Misaligned { align } => write!(f, "bytes are not aligned to {align}"),
+            Self::InvalidBitPattern { dtype } => write!(f, "invalid bit pattern for {dtype}"),
             Self::ViewOutOfBounds {
                 span_end,
                 storage_len,

@@ -31,7 +31,7 @@ impl AlignedBytes {
         let layout = Layout::from_size_align(len, align).map_err(|_| failed.clone())?;
         let align = NonZeroUsize::new(align).ok_or_else(|| failed.clone())?;
         let ptr = if len == 0 {
-            NonNull::without_provenance(align)
+            NonNull::new(align.get() as *mut u8).ok_or(failed)?
         } else {
             // SAFETY: the layout has a non-zero size.
             let raw = unsafe { alloc::alloc_zeroed(layout) };
