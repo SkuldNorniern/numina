@@ -1,7 +1,7 @@
 use super::NdArray;
 use super::convert::convert;
 use super::owned::Array;
-use super::read::{self, check_layout};
+use super::read::{self, check_bool, check_layout};
 use crate::dtype::{DType, Element};
 use crate::error::Result;
 use crate::layout::{Layout, Shape};
@@ -16,8 +16,14 @@ pub struct ArrayView<'a> {
 }
 
 impl<'a> ArrayView<'a> {
-    /// View `bytes` as `dtype` with `layout`, checking that every element lies inside `bytes`.
+    /// View `bytes` as `dtype` with `layout`, checking that every element lies inside `bytes`
+    /// and that `Bool` bytes are 0 or 1.
     pub fn new(dtype: DType, layout: Layout, bytes: &'a [u8]) -> Result<Self> {
+        check_bool(dtype, &layout, bytes)?;
+        Self::unchecked(dtype, layout, bytes)
+    }
+
+    fn unchecked(dtype: DType, layout: Layout, bytes: &'a [u8]) -> Result<Self> {
         check_layout(dtype, &layout, bytes.len())?;
         Ok(Self {
             dtype,
@@ -27,7 +33,7 @@ impl<'a> ArrayView<'a> {
     }
 
     fn relayout(&self, layout: Layout) -> Result<Self> {
-        Self::new(self.dtype, layout, self.bytes)
+        Self::unchecked(self.dtype, layout, self.bytes)
     }
 
     /// View with dimensions reordered, see [`Layout::permute`].

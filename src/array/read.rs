@@ -52,6 +52,20 @@ pub(super) fn check_layout(dtype: DType, layout: &Layout, storage_len: usize) ->
     Ok(())
 }
 
+pub(super) fn check_bool(dtype: DType, layout: &Layout, bytes: &[u8]) -> Result<()> {
+    if dtype != DType::Bool {
+        return Ok(());
+    }
+    let reached = layout
+        .span()
+        .and_then(|span| bytes.get(span))
+        .unwrap_or_default();
+    if reached.iter().any(|&b| b > 1) {
+        return Err(NuminaError::InvalidBitPattern { dtype });
+    }
+    Ok(())
+}
+
 fn bytes_at(bytes: &[u8], start: usize, len: usize) -> Result<&[u8]> {
     let end = start.saturating_add(len);
     bytes.get(start..end).ok_or(NuminaError::ViewOutOfBounds {
@@ -158,6 +172,7 @@ mod tests {
     use crate::array::{Array, ArrayView, NdArray};
     use crate::cpu;
     use crate::dtype::DType;
+    use crate::error::NuminaError;
     use crate::layout::{Layout, Shape};
 
     fn shape<const N: usize>(dims: [usize; N]) -> Shape {
@@ -183,6 +198,20 @@ mod tests {
         assert_eq!(added.shape().dims(), &[0]);
         let cond = e.to_dtype(DType::Bool).unwrap();
         assert_eq!(cpu::select(&cond, &e, &e).unwrap().numel(), 0);
+    }
+
+    #[test]
+    fn bool_bytes_above_one_are_rejected() {
+        let bad = Array::from_bytes(DType::Bool, shape([3]), &[0, 1, 2]);
+        assert!(matches!(bad, Err(NuminaError::InvalidBitPattern { .. })));
+        assert!(Array::from_bytes(DType::Bool, shape([3]), &[0, 1, 1]).is_ok());
+        let bytes = [0u8, 1, 7, 0];
+        let layout = Layout::contiguous(shape([2])).unwrap();
+        assert!(ArrayView::new(DType::Bool, layout.clone(), &bytes).is_ok());
+        let far = layout.slice(0, 0, 2, 1).unwrap();
+        assert!(ArrayView::new(DType::Bool, far, &bytes[1..]).is_err());
+        let wide = Layout::contiguous(shape([4])).unwrap();
+        assert!(ArrayView::new(DType::Bool, wide, &bytes).is_err());
     }
 
     #[test]

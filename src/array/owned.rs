@@ -1,7 +1,7 @@
 use super::NdArray;
 use super::cast::cast_slice_mut;
 use super::convert::convert;
-use super::read::{self, check_layout};
+use super::read::{self, check_bool, check_layout};
 use crate::dtype::{DType, Element};
 use crate::error::{NuminaError, Result};
 use crate::layout::{Layout, Shape};
@@ -60,7 +60,7 @@ impl Array {
         Self::from_slice(shape, &data)
     }
 
-    /// Copy raw little-endian bytes into a new contiguous array.
+    /// Copy raw little-endian bytes into a new contiguous array. `Bool` bytes must be 0 or 1.
     pub fn from_bytes(dtype: DType, shape: Shape, bytes: &[u8]) -> Result<Self> {
         let expected = dtype.byte_len(shape.numel())?;
         if expected != bytes.len() {
@@ -69,7 +69,9 @@ impl Array {
                 got: bytes.len(),
             });
         }
-        Self::from_aligned(dtype, shape, AlignedBytes::from_slice(bytes)?)
+        let layout = Layout::contiguous(shape)?;
+        check_bool(dtype, &layout, bytes)?;
+        Self::from_storage(dtype, layout, Arc::new(AlignedBytes::from_slice(bytes)?))
     }
 
     /// View with dimensions reordered, see [`Layout::permute`].
