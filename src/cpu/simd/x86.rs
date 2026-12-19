@@ -159,6 +159,96 @@ pub(super) fn unary(op: UnaryOp, x: &[f32], out: &mut [f32]) {
     }
 }
 
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn sum(x: &[f32]) -> f32 {
+    let n = x.len();
+    let (mut a0, mut a1, mut a2, mut a3) = (
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+        _mm256_setzero_ps(),
+    );
+    let mut i = 0;
+    while i + 32 <= n {
+        // SAFETY: `i + 32 <= n` keeps all four loads inside `x`.
+        unsafe {
+            let p = x.as_ptr().add(i);
+            a0 = _mm256_add_ps(a0, _mm256_loadu_ps(p));
+            a1 = _mm256_add_ps(a1, _mm256_loadu_ps(p.add(8)));
+            a2 = _mm256_add_ps(a2, _mm256_loadu_ps(p.add(16)));
+            a3 = _mm256_add_ps(a3, _mm256_loadu_ps(p.add(24)));
+        }
+        i += 32;
+    }
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the load inside `x`.
+        a0 = _mm256_add_ps(a0, unsafe { _mm256_loadu_ps(x.as_ptr().add(i)) });
+        i += 8;
+    }
+    let v = _mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3));
+    let quad = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps::<1>(v));
+    let pair = _mm_add_ps(quad, _mm_movehl_ps(quad, quad));
+    let mut total = _mm_cvtss_f32(_mm_add_ss(pair, _mm_shuffle_ps::<1>(pair, pair)));
+    for &v in &x[i..] {
+        total += v;
+    }
+    total
+}
+
+#[target_feature(enable = "avx2,fma")]
+fn extreme(
+    x: &[f32],
+    start: f32,
+    wide: impl Fn(__m256, __m256) -> __m256,
+    pick: impl Fn(f32, f32) -> f32,
+) -> f32 {
+    let n = x.len();
+    let mut best = _mm256_set1_ps(start);
+    let mut nan = _mm256_setzero_ps();
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the load inside `x`.
+        let v = unsafe { _mm256_loadu_ps(x.as_ptr().add(i)) };
+        nan = _mm256_or_ps(nan, _mm256_cmp_ps::<_CMP_UNORD_Q>(v, v));
+        best = wide(best, v);
+        i += 8;
+    }
+    if _mm256_movemask_ps(nan) != 0 {
+        return f32::NAN;
+    }
+    let mut lanes = [0.0f32; 8];
+    // SAFETY: `lanes` holds eight floats.
+    unsafe { _mm256_storeu_ps(lanes.as_mut_ptr(), best) };
+    let mut result = start;
+    for v in lanes.into_iter().chain(x[i..].iter().copied()) {
+        if v.is_nan() {
+            return f32::NAN;
+        }
+        result = pick(result, v);
+    }
+    result
+}
+
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn max(x: &[f32]) -> f32 {
+    extreme(
+        x,
+        f32::NEG_INFINITY,
+        |a, b| _mm256_max_ps(a, b),
+        |m, v| if v > m { v } else { m },
+    )
+}
+
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn min(x: &[f32]) -> f32 {
+    extreme(
+        x,
+        f32::INFINITY,
+        |a, b| _mm256_min_ps(a, b),
+        |m, v| if v < m { v } else { m },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Level, level};
@@ -261,6 +351,43 @@ mod tests {
                 unsafe { unary(op, &x, &mut got) };
                 scalar::unary(op, &x, &mut want);
                 assert!(same(&got, &want), "{op:?} n={n}");
+            }
+        }
+    }
+
+    #[test]
+    fn reductions_match_scalar() {
+        if !avx2() {
+            return;
+        }
+        for n in [0, 1, 7, 8, 9, 31, 32, 33, 100, 257] {
+            let finite: Vec<f32> = samples(7, n)
+                .into_iter()
+                .map(|v| {
+                    if v.is_finite() && v.abs() < 1e6 {
+                        v
+                    } else {
+                        0.5
+                    }
+                })
+                .collect();
+            // SAFETY: `avx2()` confirmed AVX2 and FMA.
+            unsafe {
+                assert_eq!(
+                    sum(&finite).to_bits(),
+                    scalar::sum_f32(&finite).to_bits(),
+                    "n={n}"
+                );
+                assert_eq!(max(&finite), scalar::max_f32(&finite), "n={n}");
+                assert_eq!(min(&finite), scalar::min_f32(&finite), "n={n}");
+            }
+            let mut dirty = finite.clone();
+            if let Some(last) = dirty.last_mut() {
+                *last = f32::NAN;
+                // SAFETY: `avx2()` confirmed AVX2 and FMA.
+                unsafe {
+                    assert!(max(&dirty).is_nan() && min(&dirty).is_nan());
+                }
             }
         }
     }

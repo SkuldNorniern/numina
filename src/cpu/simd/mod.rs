@@ -63,15 +63,30 @@ pub(super) fn unary_f32(op: UnaryOp, x: &[f32], out: &mut [f32]) {
 }
 
 pub(super) fn sum_f32(x: &[f32]) -> f32 {
-    scalar::sum_f32(x)
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::sum(x) },
+        Level::Scalar => scalar::sum_f32(x),
+    }
 }
 
 pub(super) fn max_f32(x: &[f32]) -> f32 {
-    scalar::max_f32(x)
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::max(x) },
+        Level::Scalar => scalar::max_f32(x),
+    }
 }
 
 pub(super) fn min_f32(x: &[f32]) -> f32 {
-    scalar::min_f32(x)
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::min(x) },
+        Level::Scalar => scalar::min_f32(x),
+    }
 }
 
 pub(super) fn sum_f64(x: &[f64]) -> f64 {
