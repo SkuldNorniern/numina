@@ -64,8 +64,8 @@ mod tests {
         use crate::BFloat16;
 
         // Test BFloat16 array creation
-        let bf16_val1 = BFloat16::from_f32(3.14159);
-        let bf16_val2 = BFloat16::from_f32(2.71828);
+        let bf16_val1 = BFloat16::from_f32(3.25);
+        let bf16_val2 = BFloat16::from_f32(2.5);
         let bf16_data = [bf16_val1, bf16_val2];
         let shape = Shape::from([2]);
         let bf16_array = Array::from_slice(&bf16_data, shape.clone()).unwrap();

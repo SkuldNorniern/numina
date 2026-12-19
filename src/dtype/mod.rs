@@ -509,18 +509,20 @@ pub fn decode_float_bytes(dtype: DType, bytes: &[u8]) -> Result<Vec<f32>, String
             if !bytes.len().is_multiple_of(4) {
                 return Err("invalid f32 byte length".to_string());
             }
-            Ok(bytes
-                .chunks_exact(4)
-                .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+            let (chunks, _) = bytes.as_chunks::<4>();
+            Ok(chunks
+                .iter()
+                .map(|chunk| f32::from_le_bytes(*chunk))
                 .collect())
         }
         DType::F64 => {
             if !bytes.len().is_multiple_of(8) {
                 return Err("invalid f64 byte length".to_string());
             }
-            Ok(bytes
-                .chunks_exact(8)
-                .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()) as f32)
+            let (chunks, _) = bytes.as_chunks::<8>();
+            Ok(chunks
+                .iter()
+                .map(|chunk| f64::from_le_bytes(*chunk) as f32)
                 .collect())
         }
         DType::F16 => decode_with::<Float16>(bytes),

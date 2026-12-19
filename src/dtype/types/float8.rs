@@ -441,11 +441,11 @@ mod tests {
         assert_eq!(max.to_bits(), 0x7B);
         assert_eq!(max.to_f32(), 57344.0);
         let min_normal = Float8E5M2::from_bits(0x04);
-        assert_eq!(min_normal.to_f32(), 6.103515625e-05);
-        assert_eq!(Float8E5M2::from_f32(6.103515625e-05).to_bits(), 0x04);
+        assert_eq!(min_normal.to_f32(), 2f32.powi(-14));
+        assert_eq!(Float8E5M2::from_f32(2f32.powi(-14)).to_bits(), 0x04);
         let min_sub = Float8E5M2::from_bits(0x01);
-        assert_eq!(min_sub.to_f32(), 1.52587890625e-05);
-        assert_eq!(Float8E5M2::from_f32(1.52587890625e-05).to_bits(), 0x01);
+        assert_eq!(min_sub.to_f32(), 2f32.powi(-16));
+        assert_eq!(Float8E5M2::from_f32(2f32.powi(-16)).to_bits(), 0x01);
         let overflow = Float8E5M2::from_f32(60000.0);
         assert_eq!(overflow.to_bits(), 0x7C);
         let inf = Float8E5M2::from_f32(f32::INFINITY);

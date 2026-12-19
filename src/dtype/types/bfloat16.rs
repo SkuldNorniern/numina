@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn bfloat16_conversion() {
-        let original = 3.14159f32;
+        let original = 3.25f32;
         let bf16 = BFloat16::from_f32(original);
         let back_to_f32 = bf16.to_f32();
 
