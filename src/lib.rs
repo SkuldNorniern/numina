@@ -1,4 +1,4 @@
-//! Backend-agnostic array contract.
+#![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 #![allow(clippy::manual_is_multiple_of)]
 
