@@ -2,6 +2,7 @@
 #![warn(missing_docs)]
 
 pub mod array;
+pub mod cpu;
 pub mod dtype;
 pub mod error;
 pub mod layout;

@@ -117,6 +117,11 @@ pub enum NuminaError {
         /// Dtype that rejected the bytes.
         dtype: DType,
     },
+    /// An operand value or extent is invalid for the operation.
+    InvalidOperand {
+        /// Operation name.
+        op: &'static str,
+    },
     /// A view reaches past its storage.
     ViewOutOfBounds {
         /// One past the last byte the view touches.
@@ -176,6 +181,7 @@ impl fmt::Display for NuminaError {
             }
             Self::Misaligned { align } => write!(f, "bytes are not aligned to {align}"),
             Self::InvalidBitPattern { dtype } => write!(f, "invalid bit pattern for {dtype}"),
+            Self::InvalidOperand { op } => write!(f, "invalid operand for {op}"),
             Self::ViewOutOfBounds {
                 span_end,
                 storage_len,
