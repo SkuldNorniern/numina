@@ -1,5 +1,6 @@
 use super::scalar;
 use crate::cpu::elementwise::{BinaryOp, UnaryOp};
+use crate::cpu::matmul::Blocking;
 use crate::cpu::num::{Num, Side};
 use std::arch::x86_64::*;
 
@@ -249,10 +250,56 @@ pub(super) fn min(x: &[f32]) -> f32 {
     )
 }
 
+/// # Safety
+/// AVX2 and FMA must be available. `a` holds `kc * 6` values, `b` holds `kc * 16` values and
+/// `c` addresses a `6 x 16` tile with row stride `ldc`.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn micro_6x16(kc: usize, a: *const f32, b: *const f32, c: *mut f32, ldc: usize) {
+    let mut acc = [_mm256_setzero_ps(); 12];
+    for p in 0..kc {
+        // SAFETY: `p < kc` keeps the reads inside the packed panels.
+        let (b0, b1) = unsafe {
+            let bp = b.add(p * 16);
+            (_mm256_loadu_ps(bp), _mm256_loadu_ps(bp.add(8)))
+        };
+        for i in 0..6 {
+            // SAFETY: `p * 6 + i < kc * 6`.
+            let x = _mm256_set1_ps(unsafe { *a.add(p * 6 + i) });
+            acc[2 * i] = _mm256_fmadd_ps(x, b0, acc[2 * i]);
+            acc[2 * i + 1] = _mm256_fmadd_ps(x, b1, acc[2 * i + 1]);
+        }
+    }
+    for i in 0..6 {
+        // SAFETY: the tile rows and columns lie inside `c`.
+        unsafe {
+            let row = c.add(i * ldc);
+            _mm256_storeu_ps(row, _mm256_add_ps(_mm256_loadu_ps(row), acc[2 * i]));
+            _mm256_storeu_ps(
+                row.add(8),
+                _mm256_add_ps(_mm256_loadu_ps(row.add(8)), acc[2 * i + 1]),
+            );
+        }
+    }
+}
+
+/// # Safety
+/// AVX2 and FMA must be available.
+pub(super) unsafe fn blocking() -> Blocking<f32> {
+    Blocking {
+        mr: 6,
+        nr: 16,
+        mc: 96,
+        kc: 256,
+        nc: 2048,
+        micro: micro_6x16,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Level, level};
     use super::*;
+    use crate::cpu::matmul::gemm;
 
     pub(in crate::cpu::simd) fn avx2() -> bool {
         level() == Level::Avx2
@@ -388,6 +435,42 @@ mod tests {
                 unsafe {
                     assert!(max(&dirty).is_nan() && min(&dirty).is_nan());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn gemm_matches_scalar_blocking() {
+        if !avx2() {
+            return;
+        }
+        for &(m, n, k) in &[
+            (1, 1, 1),
+            (7, 17, 5),
+            (6, 16, 256),
+            (33, 65, 129),
+            (100, 40, 300),
+        ] {
+            let a: Vec<f32> = samples(11, m * k)
+                .iter()
+                .map(|v| (v % 4.0).abs() - 2.0)
+                .map(|v| if v.is_nan() { 1.0 } else { v })
+                .collect();
+            let b: Vec<f32> = samples(12, k * n)
+                .iter()
+                .map(|v| (v % 4.0).abs() - 2.0)
+                .map(|v| if v.is_nan() { 1.0 } else { v })
+                .collect();
+            let mut want = vec![0.0f32; m * n];
+            gemm((m, n, k), &a, &b, &mut want, &Blocking::scalar());
+            let mut got = vec![0.0f32; m * n];
+            // SAFETY: `avx2()` confirmed AVX2 and FMA.
+            gemm((m, n, k), &a, &b, &mut got, &unsafe { blocking() });
+            for (g, w) in got.iter().zip(&want) {
+                assert!(
+                    (g - w).abs() <= 1e-3 * (1.0 + w.abs()),
+                    "{m}x{n}x{k}: {g} vs {w}"
+                );
             }
         }
     }

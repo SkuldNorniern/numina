@@ -226,6 +226,10 @@ impl Num for f32 {
         x as Self
     }
 
+    fn gemm(dims: (usize, usize, usize), a: &[Self], b: &[Self], c: &mut [Self]) {
+        simd::gemm_f32(dims, a, b, c);
+    }
+
     fn binary_chunk(op: BinaryOp, a: Side<'_, Self>, b: Side<'_, Self>, out: &mut [Self]) {
         if op == BinaryOp::Pow {
             map2(a, b, out, |x, y| FloatOps::binary(op, x, y));

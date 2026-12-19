@@ -3,6 +3,7 @@ mod scalar;
 mod x86;
 
 use super::elementwise::{BinaryOp, UnaryOp};
+use super::matmul::{Blocking, gemm};
 use super::num::Side;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -86,6 +87,15 @@ pub(super) fn min_f32(x: &[f32]) -> f32 {
         // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
         Level::Avx2 => unsafe { x86::min(x) },
         Level::Scalar => scalar::min_f32(x),
+    }
+}
+
+pub(super) fn gemm_f32(dims: (usize, usize, usize), a: &[f32], b: &[f32], c: &mut [f32]) {
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => gemm(dims, a, b, c, &unsafe { x86::blocking() }),
+        Level::Scalar => gemm(dims, a, b, c, &Blocking::scalar()),
     }
 }
 
