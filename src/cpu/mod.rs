@@ -12,12 +12,14 @@
 //! Integers are computed in their own type with wrapping arithmetic.
 
 mod cast;
+mod compare;
 mod elementwise;
 mod num;
 mod simd;
 mod work;
 
 pub use cast::cast;
+pub use compare::{CompareOp, compare, eq, ge, gt, le, lt, ne, select};
 pub use elementwise::{
     BinaryOp, UnaryOp, abs, add, add_scalar, binary, binary_scalar, cos, div, div_scalar, exp,
     gelu, log, maximum, maximum_scalar, minimum, minimum_scalar, mul, mul_scalar, neg, pow,
