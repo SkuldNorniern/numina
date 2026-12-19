@@ -16,6 +16,7 @@ mod compare;
 mod elementwise;
 mod matmul;
 mod num;
+mod quant;
 mod reduce;
 mod simd;
 mod softmax;
@@ -30,6 +31,7 @@ pub use elementwise::{
     pow_scalar, relu, sigmoid, silu, sin, sqrt, sub, sub_scalar, tanh, unary,
 };
 pub use matmul::matmul;
+pub use quant::{dequantize, dequantize_row_into};
 pub use reduce::{argmax, argmin, max, mean, min, prod, sum};
 pub use softmax::{log_softmax, softmax};
 pub use sort::{argsort, sort};

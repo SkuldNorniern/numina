@@ -14,7 +14,7 @@ pub fn cast<A: NdArray + ?Sized>(a: &A, dtype: DType) -> Result<Array> {
 
 /// # Safety
 /// Implementors must be `repr(transparent)` over `u16`.
-unsafe trait Half: Float {
+pub(super) unsafe trait Half: Float {
     fn bits(slice: &[Self]) -> &[u16] {
         // SAFETY: `Self` is transparent over `u16`, so size and alignment match.
         unsafe { std::slice::from_raw_parts(slice.as_ptr().cast(), slice.len()) }
