@@ -1,5 +1,9 @@
 //! Dot products of GGUF weight rows with a block-quantized activation row.
 
+#[cfg(target_arch = "x86_64")]
+use super::dot_avx2;
+#[cfg(target_arch = "x86_64")]
+use super::simd;
 use super::{dequantize_row_into, half, le32};
 use crate::dtype::{BFloat16, DType, Float16};
 use crate::error::{NuminaError, Result};
@@ -186,6 +190,12 @@ fn rows_scalar_or_simd(
     xs: &[&Q8Row],
     y: &mut [f32],
 ) -> Result<()> {
+    #[cfg(target_arch = "x86_64")]
+    if simd::level() == simd::Level::Avx2 {
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        unsafe { dot_avx2::rows(dtype, w, row_bytes, xs, y) };
+        return Ok(());
+    }
     rows_scalar(dtype, w, row_bytes, xs, y);
     Ok(())
 }
@@ -540,6 +550,36 @@ mod tests {
                     let direct = dot_row(dtype, &w[row * range.start..][..row], x).unwrap();
                     assert_eq!(one[0], direct);
                 }
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_matches_scalar() {
+        if simd::level() != simd::Level::Avx2 {
+            return;
+        }
+        let (rows, cols) = (6, 1024);
+        let inputs: Vec<Q8Row> = (0..5)
+            .map(|i| {
+                let mut s = 70 + i as u64;
+                quantized(&(0..cols).map(|_| unit(&mut s)).collect::<Vec<_>>())
+            })
+            .collect();
+        let xs: Vec<&Q8Row> = inputs.iter().collect();
+        for dtype in FAST {
+            let w = weights(dtype, rows, cols, 60 + u64::from(dtype.id()));
+            let row = dtype.byte_len(cols).unwrap();
+            let mut fast = vec![0.0f32; rows * xs.len()];
+            let mut slow = fast.clone();
+            // SAFETY: the level check above means AVX2 and FMA are present.
+            unsafe { dot_avx2::rows(dtype, &w, row, &xs, &mut fast) };
+            rows_scalar(dtype, &w, row, &xs, &mut slow);
+            for (i, (a, b)) in fast.iter().zip(&slow).enumerate() {
+                let (r, k) = (i % rows, i / rows);
+                let (_, mag) = reference(dtype, &w[r * row..(r + 1) * row], &inputs[k].raw);
+                assert!(f64::from((a - b).abs()) <= 1e-5 * mag, "{dtype} {a} vs {b}");
             }
         }
     }

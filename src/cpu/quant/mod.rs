@@ -3,6 +3,8 @@
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 mod dot;
+#[cfg(target_arch = "x86_64")]
+mod dot_avx2;
 mod grids;
 mod iquants;
 mod kquants;
