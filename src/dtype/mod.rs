@@ -11,7 +11,6 @@
 use std::fmt;
 
 // Core modules
-pub mod conversions;
 pub mod types;
 
 // Re-exports for convenience
