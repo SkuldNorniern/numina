@@ -1,3 +1,4 @@
+use super::grids::KVALUES_MXFP4;
 use super::{half, le32};
 
 fn nibbles(q: u8) -> (i32, i32) {
@@ -59,5 +60,23 @@ pub(super) fn q8_1(b: &[u8; 36], y: &mut [f32; 32]) {
     let d = half(b, 0);
     for j in 0..32 {
         y[j] = f32::from(b[4 + j] as i8) * d;
+    }
+}
+
+fn e8m0_half(x: u8) -> f32 {
+    let bits = if x < 2 {
+        0x0020_0000u32 << x
+    } else {
+        u32::from(x - 1) << 23
+    };
+    f32::from_bits(bits)
+}
+
+pub(super) fn mxfp4(b: &[u8; 17], y: &mut [f32; 32]) {
+    let d = e8m0_half(b[0]);
+    for j in 0..16 {
+        let q = b[1 + j];
+        y[j] = f32::from(KVALUES_MXFP4[usize::from(q & 0x0F)]) * d;
+        y[j + 16] = f32::from(KVALUES_MXFP4[usize::from(q >> 4)]) * d;
     }
 }

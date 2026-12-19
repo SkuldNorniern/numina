@@ -1,7 +1,7 @@
 //! Dequantization of GGUF block dtypes to floats.
 
-#[allow(dead_code)]
 mod grids;
+mod iquants;
 mod kquants;
 mod legacy;
 
@@ -65,6 +65,18 @@ pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Resul
         DType::Q5K => run(bytes, out, kquants::q5_k),
         DType::Q6K => run(bytes, out, kquants::q6_k),
         DType::Q8K => run(bytes, out, kquants::q8_k),
+        DType::IQ2XXS => run(bytes, out, iquants::iq2_xxs),
+        DType::IQ2XS => run(bytes, out, iquants::iq2_xs),
+        DType::IQ2S => run(bytes, out, iquants::iq2_s),
+        DType::IQ3XXS => run(bytes, out, iquants::iq3_xxs),
+        DType::IQ3S => run(bytes, out, iquants::iq3_s),
+        DType::IQ1S => run(bytes, out, iquants::iq1_s),
+        DType::IQ1M => run(bytes, out, iquants::iq1_m),
+        DType::IQ4NL => run(bytes, out, iquants::iq4_nl),
+        DType::IQ4XS => run(bytes, out, iquants::iq4_xs),
+        DType::TQ1_0 => run(bytes, out, iquants::tq1_0),
+        DType::TQ2_0 => run(bytes, out, iquants::tq2_0),
+        DType::MXFP4 => run(bytes, out, legacy::mxfp4),
         _ => {
             return Err(NuminaError::UnsupportedDType {
                 op: "dequantize_row_into",
@@ -205,6 +217,18 @@ mod tests {
         check(DType::Q5K, oracle::q5_k);
         check(DType::Q6K, oracle::q6_k);
         check(DType::Q8K, oracle::q8_k);
+        check(DType::IQ2XXS, oracle::iq2_xxs);
+        check(DType::IQ2XS, oracle::iq2_xs);
+        check(DType::IQ2S, oracle::iq2_s);
+        check(DType::IQ3XXS, oracle::iq3_xxs);
+        check(DType::IQ3S, oracle::iq3_s);
+        check(DType::IQ1S, oracle::iq1_s);
+        check(DType::IQ1M, oracle::iq1_m);
+        check(DType::IQ4NL, oracle::iq4_nl);
+        check(DType::IQ4XS, oracle::iq4_xs);
+        check(DType::TQ1_0, oracle::tq1_0);
+        check(DType::TQ2_0, oracle::tq2_0);
+        check(DType::MXFP4, oracle::mxfp4);
     }
 
     #[test]
@@ -225,6 +249,26 @@ mod tests {
         dequantize_row_into(DType::Q4_0, &q4, &mut y).unwrap();
         assert_eq!((y[0], y[16], y[15], y[31]), (-16.0, 14.0, 14.0, -14.0));
 
+        let mut q5 = vec![0u8; 22];
+        q5[..2].copy_from_slice(&0x3C00u16.to_le_bytes());
+        q5[2..6].copy_from_slice(&0x0001_0001u32.to_le_bytes());
+        q5[6] = 0x03;
+        dequantize_row_into(DType::Q5_0, &q5, &mut y).unwrap();
+        assert_eq!((y[0], y[16], y[1], y[17]), (3.0, 0.0, -16.0, -16.0));
+
+        let mut k4 = vec![0u8; 144];
+        k4[..2].copy_from_slice(&0x3C00u16.to_le_bytes());
+        k4[2..4].copy_from_slice(&0x3C00u16.to_le_bytes());
+        k4[4..8].copy_from_slice(&[2, 1, 0, 0]);
+        k4[8..12].copy_from_slice(&[3, 0, 0, 0]);
+        k4[16] = 0x75;
+        let mut wide = [0.0f32; 256];
+        dequantize_row_into(DType::Q4K, &k4, &mut wide).unwrap();
+        assert_eq!(
+            (wide[0], wide[32], wide[1], wide[33]),
+            (7.0, 7.0, -3.0, 0.0)
+        );
+
         let mut k6 = vec![0u8; 210];
         k6[208..].copy_from_slice(&0x3C00u16.to_le_bytes());
         k6[0] = 0x0F;
@@ -233,6 +277,69 @@ mod tests {
         let mut y = [0.0f32; 256];
         dequantize_row_into(DType::Q6K, &k6, &mut y).unwrap();
         assert_eq!((y[0], y[1]), (93.0, -96.0));
+    }
+
+    fn decode(dtype: DType, bytes: &[u8]) -> Vec<f32> {
+        let mut y = vec![0.0; dtype.block_elems()];
+        dequantize_row_into(dtype, bytes, &mut y).unwrap();
+        y
+    }
+
+    #[test]
+    fn hand_computed_iq_blocks() {
+        let one = 0x3C00u16.to_le_bytes();
+
+        let mut nl = vec![0u8; 18];
+        nl[..2].copy_from_slice(&one);
+        nl[2] = 0xF0;
+        let y = decode(DType::IQ4NL, &nl);
+        assert_eq!((y[0], y[16], y[1], y[17]), (-127.0, 113.0, -127.0, -127.0));
+
+        let mut xs = vec![0u8; 136];
+        xs[..2].copy_from_slice(&one);
+        xs[2..4].copy_from_slice(&0xAAAAu16.to_le_bytes());
+        xs[4..8].fill(0x11);
+        xs[8] = 0x08;
+        let y = decode(DType::IQ4XS, &xs);
+        assert_eq!((y[0], y[16], y[255]), (1.0, -127.0, -127.0));
+
+        let mut xxs = vec![0u8; 98];
+        xxs[..2].copy_from_slice(&one);
+        xxs[2] = 3;
+        xxs[66..70].copy_from_slice(&0x1000_0001u32.to_le_bytes());
+        let y = decode(DType::IQ3XXS, &xxs);
+        assert_eq!(y[..8], [-9.0, 9.0, 3.0, 3.0, 3.0, 3.0, 3.0, -3.0]);
+        assert_eq!(y[8], 3.0);
+
+        let mut s3 = vec![0u8; 110];
+        s3[..2].copy_from_slice(&one);
+        s3[2] = 2;
+        s3[74] = 1;
+        let y = decode(DType::IQ3S, &s3);
+        assert_eq!(y[..8], [-5.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+
+        let mut mx = vec![0u8; 17];
+        mx[0] = 127;
+        mx[1] = 0x21;
+        mx[2] = 0xF5;
+        let y = decode(DType::MXFP4, &mx);
+        assert_eq!((y[0], y[16], y[1], y[17]), (0.5, 1.0, 3.0, -6.0));
+
+        let mut t2 = vec![0u8; 66];
+        t2[0] = 0b11_10_01_00;
+        t2[64..].copy_from_slice(&0x4000u16.to_le_bytes());
+        let y = decode(DType::TQ2_0, &t2);
+        assert_eq!(
+            (y[0], y[32], y[64], y[96], y[1]),
+            (-2.0, 0.0, 2.0, 4.0, -2.0)
+        );
+
+        let mut t1 = vec![0u8; 54];
+        t1[0] = 255;
+        t1[1] = 128;
+        t1[52..].copy_from_slice(&0x4000u16.to_le_bytes());
+        let y = decode(DType::TQ1_0, &t1);
+        assert_eq!((y[0], y[32], y[64], y[1], y[2]), (2.0, 2.0, 2.0, 0.0, -2.0));
     }
 
     #[test]
