@@ -371,45 +371,13 @@ pub(super) unsafe fn blocking() -> Blocking<f32> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{same, samples};
     use super::super::{Level, level};
     use super::*;
     use crate::cpu::matmul::gemm;
 
-    pub(in crate::cpu::simd) fn avx2() -> bool {
+    fn avx2() -> bool {
         level() == Level::Avx2
-    }
-
-    pub(in crate::cpu::simd) fn samples(seed: u32, n: usize) -> Vec<f32> {
-        let specials = [
-            0.0,
-            -0.0,
-            1.0,
-            -1.0,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::NAN,
-            f32::MIN_POSITIVE,
-            1e-45,
-            3.4e38,
-        ];
-        let mut state = seed;
-        (0..n)
-            .map(|i| {
-                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                match i % 5 {
-                    0 => specials[(state >> 8) as usize % specials.len()],
-                    1 => f32::from_bits(state),
-                    _ => ((state >> 8) % 2001) as f32 / 100.0 - 10.0,
-                }
-            })
-            .collect()
-    }
-
-    pub(in crate::cpu::simd) fn same(a: &[f32], b: &[f32]) -> bool {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(x, y)| x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()))
     }
 
     const BINARY: [BinaryOp; 7] = [
