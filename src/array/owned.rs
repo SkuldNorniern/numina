@@ -109,7 +109,7 @@ impl Array {
 
     /// This array when already contiguous, otherwise a row-major copy.
     pub fn contiguous(&self) -> Result<Self> {
-        if self.layout.is_contiguous() {
+        if self.layout.numel() != 0 && self.layout.is_contiguous() {
             return Ok(self.clone());
         }
         let bytes = read::gather(self.dtype, &self.layout, self.storage.as_slice())?;

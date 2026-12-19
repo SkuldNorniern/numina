@@ -70,6 +70,9 @@ pub(super) fn gather(dtype: DType, layout: &Layout, bytes: &[u8]) -> Result<Alig
             dims: layout.shape().dims().to_vec(),
         })?;
     let mut out = AlignedBytes::zeroed(total)?;
+    if total == 0 {
+        return Ok(out);
+    }
     if units.is_contiguous() {
         let start = units.offset().saturating_mul(item);
         out.as_mut_slice()
@@ -104,6 +107,9 @@ pub(super) fn contiguous_range<T: Element>(
     expect_dtype::<T>(dtype)?;
     if !layout.is_contiguous() {
         return Err(NuminaError::NotContiguous);
+    }
+    if layout.numel() == 0 {
+        return Ok(0..0);
     }
     let size = dtype.block_bytes();
     let start = layout.offset().saturating_mul(size);
@@ -145,4 +151,47 @@ pub(super) fn get<T: Element>(
     let offset = layout.index_offset(index)?;
     let size = dtype.block_bytes();
     read_element(bytes_at(bytes, offset * size, size)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::array::{Array, ArrayView, NdArray};
+    use crate::cpu;
+    use crate::dtype::DType;
+    use crate::layout::{Layout, Shape};
+
+    fn shape<const N: usize>(dims: [usize; N]) -> Shape {
+        Shape::try_from(dims).unwrap()
+    }
+
+    #[test]
+    fn empty_views_past_storage_read_as_empty() {
+        let a = Array::from_slice(shape([5]), &[1i32, 2, 3, 4, 5]).unwrap();
+        let e = a.slice(0, 0, 5, 4).unwrap().slice(0, 2, 2, 1).unwrap();
+        assert_eq!(e.numel(), 0);
+        assert!(e.layout().offset() > 5);
+        for dtype in [DType::I32, DType::F32, DType::F16] {
+            let c = e.to_dtype(dtype).unwrap();
+            assert_eq!((c.dtype(), c.numel()), (dtype, 0));
+            assert_eq!(c.layout().offset(), 0);
+        }
+        let c = e.contiguous().unwrap();
+        assert_eq!((c.numel(), c.layout().offset()), (0, 0));
+        assert!(e.as_slice::<i32>().unwrap().is_empty());
+        assert!(e.to_vec::<i32>().unwrap().is_empty());
+        let added = cpu::add(&e, &e).unwrap();
+        assert_eq!(added.shape().dims(), &[0]);
+        let cond = e.to_dtype(DType::Bool).unwrap();
+        assert_eq!(cpu::select(&cond, &e, &e).unwrap().numel(), 0);
+    }
+
+    #[test]
+    fn empty_view_with_far_offset_copies() {
+        let bytes = [0u8; 16];
+        let l = Layout::from_parts(shape([0]), vec![1], 100).unwrap();
+        let v = ArrayView::new(DType::F32, l, &bytes).unwrap();
+        let o = v.to_owned().unwrap();
+        assert_eq!(o.numel(), 0);
+        assert_eq!(o.host_bytes().unwrap().len(), 0);
+    }
 }
