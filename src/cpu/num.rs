@@ -1,4 +1,5 @@
 use super::elementwise::{BinaryOp, UnaryOp};
+use super::simd;
 use crate::dtype::{DType, Element};
 use crate::error::{NuminaError, Result};
 
@@ -57,6 +58,42 @@ pub(super) trait Num: Element + PartialOrd {
             *o = Self::unary(op, x);
         }
     }
+
+    fn sum_slice(x: &[Self]) -> Self {
+        x.iter()
+            .fold(Self::ZERO, |a, &b| Self::binary(BinaryOp::Add, a, b))
+    }
+
+    fn prod_slice(x: &[Self]) -> Self {
+        x.iter()
+            .fold(Self::ONE, |a, &b| Self::binary(BinaryOp::Mul, a, b))
+    }
+
+    fn max_slice(x: &[Self]) -> Self {
+        let mut best = Self::LOWEST;
+        for &v in x {
+            if v.is_nan() {
+                return v;
+            }
+            if v > best {
+                best = v;
+            }
+        }
+        best
+    }
+
+    fn min_slice(x: &[Self]) -> Self {
+        let mut best = Self::HIGHEST;
+        for &v in x {
+            if v.is_nan() {
+                return v;
+            }
+            if v < best {
+                best = v;
+            }
+        }
+        best
+    }
 }
 
 macro_rules! num_int {
@@ -113,16 +150,15 @@ num_int! {
     u64, std::convert::identity;
 }
 
-macro_rules! num_float {
+trait FloatOps: Copy + PartialOrd {
+    fn binary(op: BinaryOp, a: Self, b: Self) -> Self;
+    fn unary(op: UnaryOp, x: Self) -> Self;
+}
+
+macro_rules! float_ops {
     ($($ty:ident),*) => {
         $(
-            impl Num for $ty {
-                const ZERO: Self = 0.0;
-                const ONE: Self = 1.0;
-                const LOWEST: Self = $ty::NEG_INFINITY;
-                const HIGHEST: Self = $ty::INFINITY;
-                const FLOAT: bool = true;
-
+            impl FloatOps for $ty {
                 fn binary(op: BinaryOp, a: Self, b: Self) -> Self {
                     match op {
                         BinaryOp::Add => a + b,
@@ -154,20 +190,76 @@ macro_rules! num_float {
                         UnaryOp::Silu => x / (1.0 + (-x).exp()),
                     }
                 }
-
-                fn is_nan(self) -> bool {
-                    self.is_nan()
-                }
-
-                fn from_f64(x: f64) -> Self {
-                    x as Self
-                }
             }
         )*
     };
 }
 
-num_float!(f32, f64);
+float_ops!(f32, f64);
+
+impl Num for f32 {
+    const ZERO: Self = 0.0;
+    const ONE: Self = 1.0;
+    const LOWEST: Self = f32::NEG_INFINITY;
+    const HIGHEST: Self = f32::INFINITY;
+    const FLOAT: bool = true;
+
+    fn binary(op: BinaryOp, a: Self, b: Self) -> Self {
+        FloatOps::binary(op, a, b)
+    }
+
+    fn unary(op: UnaryOp, x: Self) -> Self {
+        FloatOps::unary(op, x)
+    }
+
+    fn is_nan(self) -> bool {
+        self.is_nan()
+    }
+
+    fn from_f64(x: f64) -> Self {
+        x as Self
+    }
+
+    fn sum_slice(x: &[Self]) -> Self {
+        simd::sum_f32(x)
+    }
+
+    fn max_slice(x: &[Self]) -> Self {
+        simd::max_f32(x)
+    }
+
+    fn min_slice(x: &[Self]) -> Self {
+        simd::min_f32(x)
+    }
+}
+
+impl Num for f64 {
+    const ZERO: Self = 0.0;
+    const ONE: Self = 1.0;
+    const LOWEST: Self = f64::NEG_INFINITY;
+    const HIGHEST: Self = f64::INFINITY;
+    const FLOAT: bool = true;
+
+    fn binary(op: BinaryOp, a: Self, b: Self) -> Self {
+        FloatOps::binary(op, a, b)
+    }
+
+    fn unary(op: UnaryOp, x: Self) -> Self {
+        FloatOps::unary(op, x)
+    }
+
+    fn is_nan(self) -> bool {
+        self.is_nan()
+    }
+
+    fn from_f64(x: f64) -> Self {
+        x
+    }
+
+    fn sum_slice(x: &[Self]) -> Self {
+        simd::sum_f64(x)
+    }
+}
 
 pub(super) trait Kernel {
     type Out;
