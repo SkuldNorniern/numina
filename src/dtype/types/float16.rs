@@ -13,9 +13,9 @@ use std::fmt;
 pub struct Float16(u16);
 
 impl Float16 {
-    /// Convert an `f32` into `Float16`.
+    /// Convert an `f32` into `Float16`, rounding to nearest, ties to even.
     ///
-    /// This is a potentially lossy conversion.
+    /// Values past the largest finite half become infinity. NaN stays NaN and keeps its sign.
     pub fn from_f32(value: f32) -> Self {
         value.into()
     }
@@ -39,71 +39,68 @@ impl Float16 {
 impl From<f32> for Float16 {
     fn from(x: f32) -> Self {
         let bits = x.to_bits();
-        let sign = bits >> 31;
-        let exp = ((bits >> 23) & 0xff) as i32 - 127;
-        let mantissa = bits & 0x007fffff;
+        let sign = (bits & 0x8000_0000) >> 16;
+        let exp = bits & 0x7f80_0000;
+        let man = bits & 0x007f_ffff;
 
-        if exp == 128 {
-            if mantissa != 0 {
-                return Self(0x7e00); // NaN
+        if exp == 0x7f80_0000 {
+            let nan_bit = if man == 0 { 0 } else { 0x0200 };
+            return Self((sign | 0x7c00 | nan_bit | (man >> 13)) as u16);
+        }
+
+        let half_exp = (exp >> 23) as i32 - 127 + 15;
+        if half_exp >= 0x1f {
+            return Self((sign | 0x7c00) as u16);
+        }
+
+        if half_exp <= 0 {
+            if 14 - half_exp > 24 {
+                return Self(sign as u16);
             }
-            return Self(((sign << 15) | 0x7c00) as u16); // Infinity
+            let man = man | 0x0080_0000;
+            let shift = (14 - half_exp) as u32;
+            let mut half_man = man >> shift;
+            let round_bit = 1u32 << (shift - 1);
+            if man & round_bit != 0 && man & (3 * round_bit - 1) != 0 {
+                half_man += 1;
+            }
+            return Self((sign | half_man) as u16);
         }
 
-        if exp < -24 {
-            return Self(0);
-        }
-
-        if exp > 15 {
-            return Self(((sign << 15) | 0x7c00) as u16); // Infinity
-        }
-
-        let new_exp = if exp < -14 {
-            0
+        let packed = sign | ((half_exp as u32) << 10) | (man >> 13);
+        let round_bit = 0x1000;
+        if man & round_bit != 0 && man & (3 * round_bit - 1) != 0 {
+            Self((packed + 1) as u16)
         } else {
-            ((exp + 15) as u32) & 0x1f
-        };
-        let new_mantissa = (mantissa + 0x1000) >> 13;
-        Self(((sign << 15) as u16) | ((new_exp as u16) << 10) | (new_mantissa as u16))
+            Self(packed as u16)
+        }
     }
 }
 
 impl From<Float16> for f32 {
     fn from(x: Float16) -> Self {
-        let bits = x.0;
-        let sign = (bits >> 15) as u32;
-        let exp = ((bits >> 10) & 0x1f) as i32;
-        let mantissa = (bits & 0x3ff) as u32;
+        let bits = x.0 as u32;
+        let sign = (bits & 0x8000) << 16;
+        let exp = bits & 0x7c00;
+        let man = bits & 0x03ff;
 
-        if exp == 0 {
-            if mantissa == 0 {
-                return f32::from_bits(sign << 31);
-            }
-            let mut e = -14;
-            let mut m = mantissa;
-            while (m & 0x400) == 0 {
-                e -= 1;
-                m <<= 1;
-            }
-            let new_mantissa = (m & 0x3ff) << 13;
-            let final_exp = e + 127;
-            if final_exp <= 0 {
-                return 0.0;
-            }
-            let new_bits = (sign << 31) | ((final_exp as u32) << 23) | new_mantissa;
-            f32::from_bits(new_bits)
-        } else if exp == 0x1f {
-            if mantissa == 0 {
-                f32::from_bits((sign << 31) | 0x7f800000)
-            } else {
-                f32::from_bits(0x7fc00000)
-            }
-        } else {
-            let exp_adj: i32 = exp - 15 + 127;
-            let new_exp = ((exp_adj as u32) & 0xff) << 23;
-            let new_mantissa = mantissa << 13;
-            f32::from_bits((sign << 31) | new_exp | new_mantissa)
+        if bits & 0x7fff == 0 {
+            return f32::from_bits(sign);
         }
+        if exp == 0x7c00 {
+            if man == 0 {
+                return f32::from_bits(sign | 0x7f80_0000);
+            }
+            return f32::from_bits(sign | 0x7fc0_0000 | (man << 13));
+        }
+        if exp == 0 {
+            let e = (man as u16).leading_zeros() - 6;
+            let exp = (127 - 15 - e) << 23;
+            let man = (man << (14 + e)) & 0x007f_ffff;
+            return f32::from_bits(sign | exp | man);
+        }
+        let exp = ((exp >> 10) + 127 - 15) << 23;
+        f32::from_bits(sign | exp | (man << 13))
     }
 }
 
@@ -163,27 +160,46 @@ impl fmt::Display for Float16 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn float16_conversions() {
-        let values = [0.0f32, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0];
-        for &v in &values {
-            let f16 = Float16::from(v);
-            let back = f32::from(f16);
-            assert!(
-                (back - v).abs() < 0.001,
-                "Conversion failed for {}: got {}",
-                v,
-                back
-            );
+    fn upper_neighbour(bits: u16) -> f64 {
+        if bits == 0x7bff {
+            65536.0
+        } else {
+            f64::from(Float16(bits + 1).to_f32())
         }
+    }
 
-        let inf = f32::INFINITY;
-        let neg_inf = f32::NEG_INFINITY;
-        let nan = f32::NAN;
+    #[test]
+    fn float16_round_trips_every_pattern() {
+        for bits in 0..=u16::MAX {
+            let half = Float16(bits);
+            let wide = half.to_f32();
+            if wide.is_nan() {
+                assert!(Float16::from(wide).to_f32().is_nan());
+                assert_eq!(Float16::from(wide).0 & 0x8000, bits & 0x8000);
+            } else {
+                assert_eq!(Float16::from(wide).0, bits, "bits {bits:#06x}");
+            }
+        }
+    }
 
-        assert_eq!(Float16::from(inf).0, 0x7c00);
-        assert_eq!(Float16::from(neg_inf).0, 0xfc00);
-        assert_eq!(Float16::from(nan).0, 0x7e00);
+    #[test]
+    fn float16_rounds_to_nearest_even() {
+        for bits in 0u16..0x7c00 {
+            let low = f64::from(Float16(bits).to_f32());
+            let mid = ((low + upper_neighbour(bits)) / 2.0) as f32;
+            let even = if bits % 2 == 0 { bits } else { bits + 1 };
+            for sign in [0u16, 0x8000] {
+                let signed = |v: f32| if sign == 0 { v } else { -v };
+                assert_eq!(Float16::from(signed(mid)).0, even | sign, "tie {bits:#06x}");
+                assert_eq!(Float16::from(signed(mid.next_down())).0, bits | sign);
+                assert_eq!(Float16::from(signed(mid.next_up())).0, (bits + 1) | sign);
+            }
+        }
+        assert_eq!(Float16::from(f32::INFINITY).0, 0x7c00);
+        assert_eq!(Float16::from(f32::NEG_INFINITY).0, 0xfc00);
+        assert_eq!(Float16::from(f32::NAN).0, 0x7e00);
+        assert_eq!(Float16::from(1e-10f32).0, 0);
+        assert_eq!(Float16::from(-1e-10f32).0, 0x8000);
     }
 
     #[test]
