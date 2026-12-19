@@ -150,12 +150,21 @@ impl Layout {
         let moved = isize::try_from(start)
             .ok()
             .and_then(|s| s.checked_mul(stride))
-            .and_then(|delta| self.offset.checked_add_signed(delta))
-            .ok_or_else(overflow)?;
+            .and_then(|delta| self.offset.checked_add_signed(delta));
         let new_stride = isize::try_from(step)
             .ok()
-            .and_then(|s| s.checked_mul(stride))
-            .ok_or_else(overflow)?;
+            .and_then(|s| s.checked_mul(stride));
+        let (moved, new_stride) = if start == end {
+            (
+                moved.unwrap_or(self.offset),
+                new_stride.unwrap_or(isize::MAX),
+            )
+        } else {
+            (
+                moved.ok_or_else(overflow)?,
+                new_stride.ok_or_else(overflow)?,
+            )
+        };
         let mut dims = self.shape.dims().to_vec();
         let mut strides = self.strides.clone();
         dims[axis] = (end - start).div_ceil(step);
@@ -312,9 +321,15 @@ fn contiguous_strides(shape: &Shape) -> Result<Vec<isize>> {
     let mut strides = vec![0isize; shape.rank()];
     let mut running = 1usize;
     for (slot, &dim) in strides.iter_mut().zip(shape.dims()).rev() {
-        *slot = isize::try_from(running).map_err(|_| NuminaError::ShapeOverflow {
-            dims: shape.dims().to_vec(),
-        })?;
+        *slot = match isize::try_from(running) {
+            Ok(stride) => stride,
+            Err(_) if shape.numel() == 0 => isize::MAX,
+            Err(_) => {
+                return Err(NuminaError::ShapeOverflow {
+                    dims: shape.dims().to_vec(),
+                });
+            }
+        };
         running = running.saturating_mul(dim.max(1));
     }
     Ok(strides)
@@ -397,6 +412,22 @@ mod tests {
         assert!(layout([4]).slice(0, 2, 5, 1).is_err());
         assert!(layout([4]).slice(0, 0, 4, 0).is_err());
         assert_eq!(layout([4]).slice(0, 4, 4, 1).unwrap().span(), None);
+    }
+
+    #[test]
+    fn zero_size_layouts_with_huge_dims() {
+        let s = Shape::new(vec![0, 1usize << 62, 2]).unwrap();
+        let l = Layout::contiguous(s).unwrap();
+        assert_eq!((l.numel(), l.span()), (0, None));
+        let s = Shape::new(vec![usize::MAX, 2, 0]).unwrap();
+        assert!(Layout::contiguous(s).is_ok());
+        let s = Shape::new(vec![1usize << 62, 2]).unwrap();
+        assert!(Layout::contiguous(s).is_err());
+        let rev = Layout::from_parts(Shape::try_from([4]).unwrap(), vec![-1], 3).unwrap();
+        let e = rev.slice(0, 4, 4, 1).unwrap();
+        assert_eq!(e.numel(), 0);
+        assert_eq!(rev.slice(0, 1, 1, 3).unwrap().numel(), 0);
+        assert_eq!(offsets(&rev.slice(0, 1, 3, 1).unwrap()), [2, 1]);
     }
 
     #[test]

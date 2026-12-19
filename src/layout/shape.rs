@@ -7,9 +7,11 @@ pub struct Shape(Vec<usize>);
 impl Shape {
     /// Build a shape, checking that the element count fits in `usize`.
     pub fn new(dims: Vec<usize>) -> Result<Self> {
-        dims.iter()
-            .try_fold(1usize, |acc, &d| acc.checked_mul(d))
-            .ok_or_else(|| NuminaError::ShapeOverflow { dims: dims.clone() })?;
+        if !dims.contains(&0) {
+            dims.iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| NuminaError::ShapeOverflow { dims: dims.clone() })?;
+        }
         Ok(Self(dims))
     }
 
@@ -30,7 +32,11 @@ impl Shape {
 
     /// Number of elements.
     pub fn numel(&self) -> usize {
-        self.0.iter().product()
+        if self.0.contains(&0) {
+            0
+        } else {
+            self.0.iter().product()
+        }
     }
 }
 
@@ -106,6 +112,14 @@ mod tests {
         let err = Shape::new(vec![usize::MAX, 2]).unwrap_err();
         assert!(matches!(err, NuminaError::ShapeOverflow { .. }));
         assert!(Shape::new(vec![usize::MAX, 0]).is_ok());
+        for dims in [
+            vec![usize::MAX, 2, 0],
+            vec![0, usize::MAX, 2],
+            vec![2, 0, usize::MAX],
+        ] {
+            assert_eq!(Shape::new(dims).unwrap().numel(), 0);
+        }
+        assert!(Shape::new(vec![usize::MAX, 2]).is_err());
     }
 
     #[test]
