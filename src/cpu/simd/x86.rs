@@ -250,6 +250,80 @@ pub(super) fn min(x: &[f32]) -> f32 {
     )
 }
 
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) fn f16_to_f32(src: &[u16], dst: &mut [f32]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the 16-byte load and 32-byte store inside the slices.
+        unsafe {
+            let h = _mm_loadu_si128(src.as_ptr().add(i).cast());
+            _mm256_storeu_ps(dst.as_mut_ptr().add(i), _mm256_cvtph_ps(h));
+        }
+        i += 8;
+    }
+    scalar::f16_to_f32(&src[i..n], &mut dst[i..n]);
+}
+
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) fn f32_to_f16(src: &[f32], dst: &mut [u16]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the 32-byte load and 16-byte store inside the slices.
+        unsafe {
+            let v = _mm256_loadu_ps(src.as_ptr().add(i));
+            let h = _mm256_cvtps_ph::<_MM_FROUND_TO_NEAREST_INT>(v);
+            _mm_storeu_si128(dst.as_mut_ptr().add(i).cast(), h);
+        }
+        i += 8;
+    }
+    scalar::f32_to_f16(&src[i..n], &mut dst[i..n]);
+}
+
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn bf16_to_f32(src: &[u16], dst: &mut [f32]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the 16-byte load and 32-byte store inside the slices.
+        unsafe {
+            let h = _mm_loadu_si128(src.as_ptr().add(i).cast());
+            let wide = _mm256_slli_epi32::<16>(_mm256_cvtepu16_epi32(h));
+            _mm256_storeu_ps(dst.as_mut_ptr().add(i), _mm256_castsi256_ps(wide));
+        }
+        i += 8;
+    }
+    scalar::bf16_to_f32(&src[i..n], &mut dst[i..n]);
+}
+
+#[target_feature(enable = "avx2,fma")]
+pub(super) fn f32_to_bf16(src: &[f32], dst: &mut [u16]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: `i + 8 <= n` keeps the 32-byte load and 16-byte store inside the slices.
+        unsafe {
+            let v = _mm256_loadu_ps(src.as_ptr().add(i));
+            let bits = _mm256_castps_si256(v);
+            let odd = _mm256_and_si256(_mm256_srli_epi32::<16>(bits), _mm256_set1_epi32(1));
+            let biased = _mm256_add_epi32(_mm256_add_epi32(bits, _mm256_set1_epi32(0x7fff)), odd);
+            let rounded = _mm256_srli_epi32::<16>(biased);
+            let quiet = _mm256_or_si256(_mm256_srli_epi32::<16>(bits), _mm256_set1_epi32(0x40));
+            let nan = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_UNORD_Q>(v, v));
+            let merged = _mm256_blendv_epi8(rounded, quiet, nan);
+            let packed = _mm256_packus_epi32(merged, merged);
+            let ordered = _mm256_permute4x64_epi64::<0b1000>(packed);
+            _mm_storeu_si128(
+                dst.as_mut_ptr().add(i).cast(),
+                _mm256_castsi256_si128(ordered),
+            );
+        }
+        i += 8;
+    }
+    scalar::f32_to_bf16(&src[i..n], &mut dst[i..n]);
+}
+
 /// # Safety
 /// AVX2 and FMA must be available. `a` holds `kc * 6` values, `b` holds `kc * 16` values and
 /// `c` addresses a `6 x 16` tile with row stride `ldc`.
@@ -471,6 +545,62 @@ mod tests {
                     (g - w).abs() <= 1e-3 * (1.0 + w.abs()),
                     "{m}x{n}x{k}: {g} vs {w}"
                 );
+            }
+        }
+    }
+
+    fn f16c() -> bool {
+        avx2() && is_x86_feature_detected!("f16c")
+    }
+
+    #[test]
+    fn half_conversions_match_scalar() {
+        let all: Vec<u16> = (0..=u16::MAX).collect();
+        let mut wide_scalar = vec![0.0f32; all.len()];
+        scalar::f16_to_f32(&all, &mut wide_scalar);
+        if f16c() {
+            let mut wide = vec![0.0f32; all.len()];
+            // SAFETY: `f16c()` confirmed AVX2, FMA and F16C.
+            unsafe { f16_to_f32(&all, &mut wide) };
+            assert!(same(&wide, &wide_scalar));
+            let mut back = vec![0u16; all.len()];
+            let mut back_scalar = vec![0u16; all.len()];
+            // SAFETY: `f16c()` confirmed AVX2, FMA and F16C.
+            unsafe { f32_to_f16(&wide_scalar, &mut back) };
+            scalar::f32_to_f16(&wide_scalar, &mut back_scalar);
+            for ((&b, &s), &orig) in back.iter().zip(&back_scalar).zip(&all) {
+                let nan = orig & 0x7fff > 0x7c00;
+                assert!(b == s || nan, "{orig:#06x}: {b:#06x} vs {s:#06x}");
+                assert_eq!(b == orig, s == orig);
+            }
+            let mut probe = samples(21, 40_000);
+            probe.extend((0..20_000u32).map(|i| f32::from_bits(0x3880_0000 + i * 4099)));
+            let mut got = vec![0u16; probe.len()];
+            let mut want = vec![0u16; probe.len()];
+            // SAFETY: `f16c()` confirmed AVX2, FMA and F16C.
+            unsafe { f32_to_f16(&probe, &mut got) };
+            scalar::f32_to_f16(&probe, &mut want);
+            for ((g, w), v) in got.iter().zip(&want).zip(&probe) {
+                assert!(g == w || v.is_nan(), "{v:e}: {g:#06x} vs {w:#06x}");
+            }
+        }
+        if avx2() {
+            let mut wide = vec![0.0f32; all.len()];
+            let mut want = vec![0.0f32; all.len()];
+            // SAFETY: `avx2()` confirmed AVX2 and FMA.
+            unsafe { bf16_to_f32(&all, &mut wide) };
+            scalar::bf16_to_f32(&all, &mut want);
+            assert!(same(&wide, &want));
+            let mut probe = samples(22, 50_001);
+            probe.extend((0..all.len()).map(|i| f32::from_bits((i as u32) << 16 | 0x8000)));
+            probe.extend((0..all.len()).map(|i| f32::from_bits((i as u32) << 16 | 0x7fff)));
+            let mut got = vec![0u16; probe.len()];
+            let mut want = vec![0u16; probe.len()];
+            // SAFETY: `avx2()` confirmed AVX2 and FMA.
+            unsafe { f32_to_bf16(&probe, &mut got) };
+            scalar::f32_to_bf16(&probe, &mut want);
+            for ((g, w), v) in got.iter().zip(&want).zip(&probe) {
+                assert!(g == w || v.is_nan(), "{v:e}: {g:#06x} vs {w:#06x}");
             }
         }
     }

@@ -103,18 +103,46 @@ pub(super) fn sum_f64(x: &[f64]) -> f64 {
     scalar::sum_f64(x)
 }
 
+fn has_f16c() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    if level() == Level::Avx2 {
+        return is_x86_feature_detected!("f16c");
+    }
+    false
+}
+
 pub(super) fn f16_to_f32(src: &[u16], dst: &mut [f32]) {
+    #[cfg(target_arch = "x86_64")]
+    if has_f16c() {
+        // SAFETY: `has_f16c()` implies AVX2, FMA and F16C were detected.
+        return unsafe { x86::f16_to_f32(src, dst) };
+    }
     scalar::f16_to_f32(src, dst);
 }
 
-pub(super) fn bf16_to_f32(src: &[u16], dst: &mut [f32]) {
-    scalar::bf16_to_f32(src, dst);
-}
-
 pub(super) fn f32_to_f16(src: &[f32], dst: &mut [u16]) {
+    #[cfg(target_arch = "x86_64")]
+    if has_f16c() {
+        // SAFETY: `has_f16c()` implies AVX2, FMA and F16C were detected.
+        return unsafe { x86::f32_to_f16(src, dst) };
+    }
     scalar::f32_to_f16(src, dst);
 }
 
+pub(super) fn bf16_to_f32(src: &[u16], dst: &mut [f32]) {
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::bf16_to_f32(src, dst) },
+        Level::Scalar => scalar::bf16_to_f32(src, dst),
+    }
+}
+
 pub(super) fn f32_to_bf16(src: &[f32], dst: &mut [u16]) {
-    scalar::f32_to_bf16(src, dst);
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::f32_to_bf16(src, dst) },
+        Level::Scalar => scalar::f32_to_bf16(src, dst),
+    }
 }
