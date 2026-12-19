@@ -53,6 +53,9 @@ are new contiguous `Array`s.
   `argmax`, `argmin` over one axis.
 - `matmul` with batch broadcasting and NumPy rules for 1-D operands.
 - `cast`, `softmax`, `log_softmax`, `sort`, `argsort`.
+- `dequantize` turns any GGUF block dtype (Q4_0 to Q8_K, IQ1 to IQ4, TQ1_0, TQ2_0, MXFP4)
+  into `f32`, `f16` or `bf16`, and `dequantize_row_into` fills a caller buffer from raw
+  block bytes without allocating. Q8_1 decodes as `d * q`. AVX2 covers Q8_0, Q4_0, Q4_K and Q6_K.
 
 `f16`, `bf16` and the 8-bit floats compute in `f32` and round once. Integers wrap.
 `f32` uses AVX2 and FMA on x86_64 (F16C for `f16` casts) and NEON on aarch64,
