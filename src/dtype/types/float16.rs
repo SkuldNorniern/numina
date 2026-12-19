@@ -2,7 +2,6 @@
 //!
 //! The canonical byte representation is the raw 16-bit IEEE-754 payload in **little-endian**.
 
-use crate::dtype::{DTypeCandidate, FloatDType};
 use std::fmt;
 
 /// IEEE-754 half-precision floating point type.
@@ -20,13 +19,13 @@ impl Float16 {
         value.into()
     }
 
-    /// Create a Float16 from raw bits
-    pub(crate) fn from_bits(bits: u16) -> Self {
+    /// Create a `Float16` from raw IEEE-754 bits.
+    pub fn from_bits(bits: u16) -> Self {
         Float16(bits)
     }
 
-    /// Return the raw bits
-    pub(crate) fn to_bits(self) -> u16 {
+    /// Return the raw IEEE-754 bits.
+    pub fn to_bits(self) -> u16 {
         self.0
     }
 
@@ -104,52 +103,6 @@ impl From<Float16> for f32 {
     }
 }
 
-impl DTypeCandidate for Float16 {
-    fn size_bytes(&self) -> usize {
-        2
-    }
-
-    fn is_float(&self) -> bool {
-        true
-    }
-
-    fn is_int(&self) -> bool {
-        false
-    }
-
-    fn is_signed(&self) -> bool {
-        true
-    }
-
-    fn is_bool(&self) -> bool {
-        false
-    }
-
-    fn type_name(&self) -> &'static str {
-        "float16"
-    }
-
-    unsafe fn from_bytes(bytes: &[u8]) -> Self {
-        assert_eq!(bytes.len(), 2, "Float16 requires exactly 2 bytes");
-        let value = u16::from_le_bytes([bytes[0], bytes[1]]);
-        Float16(value)
-    }
-
-    fn to_bytes(&self) -> Vec<u8> {
-        self.0.to_le_bytes().to_vec()
-    }
-}
-
-impl FloatDType for Float16 {
-    fn from_f32(value: f32) -> Self {
-        Float16::from_f32(value)
-    }
-
-    fn to_f32(self) -> f32 {
-        self.to_f32()
-    }
-}
-
 impl fmt::Display for Float16 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.to_f32())
@@ -200,16 +153,5 @@ mod tests {
         assert_eq!(Float16::from(f32::NAN).0, 0x7e00);
         assert_eq!(Float16::from(1e-10f32).0, 0);
         assert_eq!(Float16::from(-1e-10f32).0, 0x8000);
-    }
-
-    #[test]
-    fn float16_dtype_candidate() {
-        let val = Float16::from_f32(1.0);
-        assert_eq!(val.size_bytes(), 2);
-        assert!(val.is_float());
-        assert!(!val.is_int());
-        assert!(val.is_signed());
-        assert!(!val.is_bool());
-        assert_eq!(val.type_name(), "float16");
     }
 }

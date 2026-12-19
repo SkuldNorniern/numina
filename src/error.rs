@@ -1,3 +1,5 @@
+//! Error type.
+
 use crate::dtype::DType;
 use crate::storage::Location;
 use std::error::Error;

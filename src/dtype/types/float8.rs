@@ -3,7 +3,6 @@
 //! These are compact 8-bit float-like formats used by Numina. The canonical byte representation is
 //! the raw 8-bit payload.
 
-use crate::dtype::{DTypeCandidate, FloatDType};
 use std::fmt;
 
 /// Float8 in E4M3FN (finite-only) format.
@@ -31,13 +30,13 @@ impl Float8E4M3Fn {
         decode_e4m3fn(self.0)
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_bits(bits: u8) -> Self {
+    /// Create a value from raw bits.
+    pub fn from_bits(bits: u8) -> Self {
         Float8E4M3Fn(bits)
     }
 
-    #[cfg(test)]
-    pub(crate) fn to_bits(self) -> u8 {
+    /// Return the raw bits.
+    pub fn to_bits(self) -> u8 {
         self.0
     }
 }
@@ -53,13 +52,13 @@ impl Float8E5M2 {
         decode_e5m2(self.0)
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_bits(bits: u8) -> Self {
+    /// Create a value from raw bits.
+    pub fn from_bits(bits: u8) -> Self {
         Float8E5M2(bits)
     }
 
-    #[cfg(test)]
-    pub(crate) fn to_bits(self) -> u8 {
+    /// Return the raw bits.
+    pub fn to_bits(self) -> u8 {
         self.0
     }
 }
@@ -85,96 +84,6 @@ impl From<Float8E4M3Fn> for f32 {
 impl From<Float8E5M2> for f32 {
     fn from(value: Float8E5M2) -> Self {
         value.to_f32()
-    }
-}
-
-impl DTypeCandidate for Float8E4M3Fn {
-    fn size_bytes(&self) -> usize {
-        1
-    }
-
-    fn is_float(&self) -> bool {
-        true
-    }
-
-    fn is_int(&self) -> bool {
-        false
-    }
-
-    fn is_signed(&self) -> bool {
-        true
-    }
-
-    fn is_bool(&self) -> bool {
-        false
-    }
-
-    fn type_name(&self) -> &'static str {
-        "float8_e4m3fn"
-    }
-
-    unsafe fn from_bytes(bytes: &[u8]) -> Self {
-        assert_eq!(bytes.len(), 1, "Float8E4M3Fn requires exactly 1 byte");
-        Float8E4M3Fn(bytes[0])
-    }
-
-    fn to_bytes(&self) -> Vec<u8> {
-        vec![self.0]
-    }
-}
-
-impl FloatDType for Float8E4M3Fn {
-    fn from_f32(value: f32) -> Self {
-        Float8E4M3Fn::from_f32(value)
-    }
-
-    fn to_f32(self) -> f32 {
-        self.to_f32()
-    }
-}
-
-impl DTypeCandidate for Float8E5M2 {
-    fn size_bytes(&self) -> usize {
-        1
-    }
-
-    fn is_float(&self) -> bool {
-        true
-    }
-
-    fn is_int(&self) -> bool {
-        false
-    }
-
-    fn is_signed(&self) -> bool {
-        true
-    }
-
-    fn is_bool(&self) -> bool {
-        false
-    }
-
-    fn type_name(&self) -> &'static str {
-        "float8_e5m2"
-    }
-
-    unsafe fn from_bytes(bytes: &[u8]) -> Self {
-        assert_eq!(bytes.len(), 1, "Float8E5M2 requires exactly 1 byte");
-        Float8E5M2(bytes[0])
-    }
-
-    fn to_bytes(&self) -> Vec<u8> {
-        vec![self.0]
-    }
-}
-
-impl FloatDType for Float8E5M2 {
-    fn from_f32(value: f32) -> Self {
-        Float8E5M2::from_f32(value)
-    }
-
-    fn to_f32(self) -> f32 {
-        self.to_f32()
     }
 }
 
@@ -469,15 +378,5 @@ mod tests {
         let e5m2_high = Float8E5M2::from_f32(1.375);
         assert_eq!(e5m2_high.to_f32(), 1.5);
         assert_eq!(e5m2_high.to_bits(), 0x3E);
-    }
-
-    #[test]
-    fn float8_dtype_candidate() {
-        let v1 = Float8E4M3Fn::from_f32(1.0);
-        let v2 = Float8E5M2::from_f32(1.0);
-        assert_eq!(v1.size_bytes(), 1);
-        assert_eq!(v2.size_bytes(), 1);
-        assert!(v1.is_float());
-        assert!(v2.is_float());
     }
 }
