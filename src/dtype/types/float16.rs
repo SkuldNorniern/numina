@@ -19,6 +19,11 @@ impl Float16 {
         value.into()
     }
 
+    /// Convert an `f64` into `Float16`, rounding once to nearest, ties to even.
+    pub fn from_f64(value: f64) -> Self {
+        Self::from_f32(super::f64_to_f32_odd(value))
+    }
+
     /// Create a `Float16` from raw IEEE-754 bits.
     pub fn from_bits(bits: u16) -> Self {
         Float16(bits)

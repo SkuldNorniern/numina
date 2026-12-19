@@ -30,6 +30,11 @@ impl Float8E4M3Fn {
         decode_e4m3fn(self.0)
     }
 
+    /// Convert an `f64` into `Float8E4M3Fn`, rounding once to nearest, ties to even.
+    pub fn from_f64(value: f64) -> Self {
+        Self::from_f32(super::f64_to_f32_odd(value))
+    }
+
     /// Create a value from raw bits.
     pub fn from_bits(bits: u8) -> Self {
         Float8E4M3Fn(bits)
@@ -50,6 +55,11 @@ impl Float8E5M2 {
     /// Convert this value to `f32`.
     pub fn to_f32(self) -> f32 {
         decode_e5m2(self.0)
+    }
+
+    /// Convert an `f64` into `Float8E5M2`, rounding once to nearest, ties to even.
+    pub fn from_f64(value: f64) -> Self {
+        Self::from_f32(super::f64_to_f32_odd(value))
     }
 
     /// Create a value from raw bits.

@@ -31,6 +31,11 @@ impl BFloat16 {
         }
     }
 
+    /// Convert an `f64` into `BFloat16`, rounding once to nearest, ties to even.
+    pub fn from_f64(value: f64) -> Self {
+        Self::from_f32(super::f64_to_f32_odd(value))
+    }
+
     /// Create a `BFloat16` from raw bits.
     pub fn from_bits(bits: u16) -> Self {
         BFloat16(bits)

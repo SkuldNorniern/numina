@@ -5,6 +5,7 @@ mod types;
 
 pub use element::{Element, Float, as_bytes};
 pub use types::{BFloat16, Complex32, Complex64, Complex128, Float8E4M3Fn, Float8E5M2, Float16};
+pub(crate) use types::{f64_to_f32_odd, int_to_f32_odd};
 
 use crate::error::{NuminaError, Result};
 use std::fmt;
