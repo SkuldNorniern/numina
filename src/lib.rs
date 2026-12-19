@@ -17,10 +17,11 @@
 pub mod array;
 pub mod dtype;
 pub mod error;
+pub mod layout;
 pub mod ops;
-pub mod storage;
 pub mod reductions;
 pub mod sorting;
+pub mod storage;
 
 pub use array::{Array, CpuBytesArray, NdArray, Shape, Strides};
 pub use dtype::{
