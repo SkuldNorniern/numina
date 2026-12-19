@@ -395,6 +395,42 @@ mod tests {
     }
 
     #[test]
+    fn long_rows_with_bias_and_scalars() {
+        let data: Vec<f32> = (0..5 * 203)
+            .map(|i| ((i * 37) % 101) as f32 / 10.0 - 5.0)
+            .collect();
+        let a = Array::from_vec(shape([5, 203]), data).unwrap();
+        let bias =
+            Array::from_vec(shape([203]), (0..203).map(|i| i as f32 * 0.25).collect()).unwrap();
+        for (op, f) in [
+            (BinaryOp::Add, (|x, y| x + y) as fn(f32, f32) -> f32),
+            (BinaryOp::Sub, |x, y| x - y),
+            (BinaryOp::Mul, |x, y| x * y),
+            (BinaryOp::Div, |x, y| x / y),
+            (BinaryOp::Minimum, f32::min),
+        ] {
+            let got = binary(op, &a, &bias).unwrap().to_vec::<f32>().unwrap();
+            assert_eq!(got, naive(&a, &bias, f), "{op:?}");
+            let got = binary_scalar(op, &a, 1.5).unwrap().to_vec::<f32>().unwrap();
+            let want: Vec<f32> = a
+                .to_vec::<f32>()
+                .unwrap()
+                .iter()
+                .map(|&x| f(x, 1.5))
+                .collect();
+            assert_eq!(got, want, "{op:?} scalar");
+        }
+        let r = relu(&a).unwrap().to_vec::<f32>().unwrap();
+        let want: Vec<f32> = a
+            .to_vec::<f32>()
+            .unwrap()
+            .iter()
+            .map(|&x| x.max(0.0))
+            .collect();
+        assert_eq!(r, want);
+    }
+
+    #[test]
     fn strided_inputs_and_empty_shapes() {
         let a = f32s([2, 3], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         let t = a.transpose(0, 1).unwrap();

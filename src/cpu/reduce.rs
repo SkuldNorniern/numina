@@ -273,6 +273,24 @@ mod tests {
     }
 
     #[test]
+    fn long_rows_match_f64_reference() {
+        let n = 1003;
+        let data: Vec<f32> = (0..3 * n)
+            .map(|i| ((i * 29) % 97) as f32 / 7.0 - 6.0)
+            .collect();
+        let a = Array::from_vec(shape([3, n]), data.clone()).unwrap();
+        let s = sum(&a, &[1], false).unwrap().to_vec::<f32>().unwrap();
+        let hi = max(&a, &[1], false).unwrap().to_vec::<f32>().unwrap();
+        let lo = min(&a, &[1], false).unwrap().to_vec::<f32>().unwrap();
+        for (r, row) in data.chunks(n).enumerate() {
+            let want: f64 = row.iter().map(|&v| f64::from(v)).sum();
+            assert!((f64::from(s[r]) - want).abs() < 1e-3 * want.abs().max(1.0));
+            assert_eq!(hi[r], row.iter().copied().fold(f32::MIN, f32::max));
+            assert_eq!(lo[r], row.iter().copied().fold(f32::MAX, f32::min));
+        }
+    }
+
+    #[test]
     fn extremes_nan_and_arg_reductions() {
         let a = Array::from_slice(shape([2, 3]), &[1.0f32, 5.0, 5.0, f32::NAN, 0.0, 2.0]).unwrap();
         let m = max(&a, &[1], false).unwrap().to_vec::<f32>().unwrap();
