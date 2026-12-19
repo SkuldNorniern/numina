@@ -20,7 +20,10 @@ pub struct Float8E4M3Fn(u8);
 pub struct Float8E5M2(u8);
 
 impl Float8E4M3Fn {
-    /// Convert an `f32` into Float8 E4M3FN (lossy).
+    /// Convert an `f32` into Float8 E4M3FN, rounding to nearest, ties to even.
+    ///
+    /// E4M3FN has no infinity, so values past the largest finite value 448, including infinities,
+    /// saturate to it. NaN stays NaN.
     pub fn from_f32(value: f32) -> Self {
         Float8E4M3Fn(encode_e4m3fn(value))
     }
@@ -30,7 +33,8 @@ impl Float8E4M3Fn {
         decode_e4m3fn(self.0)
     }
 
-    /// Convert an `f64` into `Float8E4M3Fn`, rounding once to nearest, ties to even.
+    /// Convert an `f64` into `Float8E4M3Fn`, rounding once to nearest, ties to even and
+    /// saturating like [`Float8E4M3Fn::from_f32`].
     pub fn from_f64(value: f64) -> Self {
         Self::from_f32(super::f64_to_f32_odd(value))
     }
@@ -47,7 +51,10 @@ impl Float8E4M3Fn {
 }
 
 impl Float8E5M2 {
-    /// Convert an `f32` into Float8 E5M2 (lossy).
+    /// Convert an `f32` into Float8 E5M2, rounding to nearest, ties to even.
+    ///
+    /// Values that round past the largest finite value 57344 become infinity, so 61440 and above
+    /// overflow while anything below it rounds down to 57344. NaN stays NaN.
     pub fn from_f32(value: f32) -> Self {
         Float8E5M2(encode_e5m2(value))
     }
@@ -57,7 +64,8 @@ impl Float8E5M2 {
         decode_e5m2(self.0)
     }
 
-    /// Convert an `f64` into `Float8E5M2`, rounding once to nearest, ties to even.
+    /// Convert an `f64` into `Float8E5M2`, rounding once to nearest, ties to even and
+    /// overflowing like [`Float8E5M2::from_f32`].
     pub fn from_f64(value: f64) -> Self {
         Self::from_f32(super::f64_to_f32_odd(value))
     }
@@ -235,12 +243,7 @@ fn encode_e5m2(value: f32) -> u8 {
     let min_normal = 2f64.powi(min_normal_exp);
     let max_exp_field = (exp_mask - 1) as i32;
     let max_normal_exp = max_exp_field - BIAS;
-    let max_finite = (2.0 - 2f64.powi(-MANT_BITS)) * 2f64.powi(max_normal_exp);
     let exp_unbiased = abs.log2().floor() as i32;
-
-    if abs > max_finite {
-        return (sign << 7) | (exp_mask << (MANT_BITS as u32));
-    }
 
     if exp_unbiased > max_normal_exp {
         return (sign << 7) | (exp_mask << (MANT_BITS as u32));
@@ -365,7 +368,8 @@ mod tests {
         let min_sub = Float8E5M2::from_bits(0x01);
         assert_eq!(min_sub.to_f32(), 2f32.powi(-16));
         assert_eq!(Float8E5M2::from_f32(2f32.powi(-16)).to_bits(), 0x01);
-        let overflow = Float8E5M2::from_f32(60000.0);
+        assert_eq!(Float8E5M2::from_f32(60000.0).to_bits(), 0x7B);
+        let overflow = Float8E5M2::from_f32(61440.0);
         assert_eq!(overflow.to_bits(), 0x7C);
         let inf = Float8E5M2::from_f32(f32::INFINITY);
         assert_eq!(inf.to_bits(), 0x7C);
@@ -388,5 +392,54 @@ mod tests {
         let e5m2_high = Float8E5M2::from_f32(1.375);
         assert_eq!(e5m2_high.to_f32(), 1.5);
         assert_eq!(e5m2_high.to_bits(), 0x3E);
+    }
+
+    fn check_nearest_even(decode: fn(u8) -> f32, encode: fn(f32) -> u8, last: u8, overflow: f32) {
+        for bits in 0..=last {
+            let low = f64::from(decode(bits));
+            let high = if bits == last {
+                f64::from(overflow)
+            } else {
+                f64::from(decode(bits + 1))
+            };
+            let mid = ((low + high) / 2.0) as f32;
+            let even = if bits % 2 == 0 { bits } else { bits + 1 };
+            let up = if bits == last { None } else { Some(bits + 1) };
+            for sign in [0u8, 0x80] {
+                let signed = |v: f32| if sign == 0 { v } else { -v };
+                let tie = encode(signed(mid));
+                let below = encode(signed(mid.next_down()));
+                let above = encode(signed(mid.next_up()));
+                assert_eq!(below, bits | sign, "below {bits:#04x}");
+                match up {
+                    Some(up) => {
+                        assert_eq!(tie, even | sign, "tie {bits:#04x}");
+                        assert_eq!(above, up | sign, "above {bits:#04x}");
+                    }
+                    None => {
+                        assert_eq!(tie & 0x7f, encode(overflow) & 0x7f, "tie {bits:#04x}");
+                        assert_eq!(above & 0x7f, encode(overflow) & 0x7f);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn float8_e5m2_rounds_to_nearest_even() {
+        check_nearest_even(decode_e5m2, encode_e5m2, 0x7b, 65536.0);
+        assert_eq!(encode_e5m2(61440.0), 0x7c);
+        assert_eq!(encode_e5m2(61439.0), 0x7b);
+        assert_eq!(encode_e5m2(-58000.0), 0xfb);
+        assert_eq!(encode_e5m2(f32::MAX), 0x7c);
+    }
+
+    #[test]
+    fn float8_e4m3fn_rounds_to_nearest_even_and_saturates() {
+        check_nearest_even(decode_e4m3fn, encode_e4m3fn, 0x7d, 448.0);
+        for value in [464.0f32, 480.0, 1e30, f32::MAX, f32::INFINITY] {
+            assert_eq!(encode_e4m3fn(value), 0x7e);
+            assert_eq!(encode_e4m3fn(-value), 0xfe);
+        }
     }
 }
