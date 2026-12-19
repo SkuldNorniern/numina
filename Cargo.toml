@@ -10,5 +10,6 @@ documentation = "https://docs.rs/numina"
 keywords = ["array", "tensor", "ndarray", "numerical"]
 categories = ["science", "mathematics", "data-structures"]
 readme = "README.md"
+exclude = [".github", ".gitignore"]
 
 [dependencies]
