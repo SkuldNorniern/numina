@@ -323,7 +323,7 @@ impl DType {
     /// Bytes needed for `numel` elements. Block types need a multiple of the block size.
     pub fn byte_len(self, numel: usize) -> Result<usize> {
         let info = self.info();
-        if numel % info.block_elems != 0 {
+        if !numel.is_multiple_of(info.block_elems) {
             return Err(NuminaError::BlockAlignment {
                 dtype: self,
                 elems: numel,

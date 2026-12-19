@@ -1,6 +1,5 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
-#![allow(clippy::manual_is_multiple_of)]
 
 pub mod array;
 pub mod dtype;

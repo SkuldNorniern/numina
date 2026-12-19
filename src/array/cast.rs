@@ -11,13 +11,13 @@ fn check_bits<T: Element>(bytes: &[u8]) -> Result<()> {
 
 pub(super) fn cast_slice<T: Element>(bytes: &[u8]) -> Result<&[T]> {
     check_bits::<T>(bytes)?;
-    if bytes.len() % size_of::<T>() != 0 {
+    if !bytes.len().is_multiple_of(size_of::<T>()) {
         return Err(NuminaError::ByteLength {
             expected: bytes.len() - bytes.len() % size_of::<T>(),
             got: bytes.len(),
         });
     }
-    if bytes.as_ptr() as usize % align_of::<T>() != 0 {
+    if !(bytes.as_ptr() as usize).is_multiple_of(align_of::<T>()) {
         return Err(NuminaError::Misaligned {
             align: align_of::<T>(),
         });

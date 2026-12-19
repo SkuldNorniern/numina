@@ -17,7 +17,7 @@ pub(super) fn unit_layout(dtype: DType, layout: &Layout) -> Result<Layout> {
     if inner % block != 0 {
         return Err(misaligned(inner));
     }
-    if layout.offset() % block != 0 {
+    if !layout.offset().is_multiple_of(block) {
         return Err(misaligned(layout.offset()));
     }
     let strides = layout.strides();
