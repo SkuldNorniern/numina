@@ -8,6 +8,7 @@ use std::borrow::Cow;
 
 /// Binary elementwise operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BinaryOp {
     /// `a + b`.
     Add,
@@ -41,6 +42,7 @@ impl BinaryOp {
 
 /// Unary elementwise operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UnaryOp {
     /// Negation, wrapping for integers.
     Neg,

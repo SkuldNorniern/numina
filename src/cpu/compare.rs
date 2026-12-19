@@ -8,6 +8,7 @@ use crate::layout::{Shape, broadcast_shapes};
 
 /// Comparison producing a bool array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CompareOp {
     /// `a == b`.
     Eq,
