@@ -79,12 +79,14 @@ fn sort_impl(
     if indices { Ok(out) } else { finish(out, dtype) }
 }
 
-/// Stable sort along `axis`. NaN goes last, also when `descending`.
+/// Stable sort along `axis`. NaN sorts last for both ascending and descending order, so a
+/// descending sort puts the largest finite value first and NaN at the end.
 pub fn sort(a: &(impl NdArray + ?Sized), axis: usize, descending: bool) -> Result<Array> {
     sort_impl(a, axis, descending, false)
 }
 
-/// Indices (`i64`) that stably sort `a` along `axis`. NaN goes last, also when `descending`.
+/// Indices (`i64`) that stably sort `a` along `axis`. NaN sorts last for both ascending and
+/// descending order.
 pub fn argsort(a: &(impl NdArray + ?Sized), axis: usize, descending: bool) -> Result<Array> {
     sort_impl(a, axis, descending, true)
 }
@@ -112,6 +114,9 @@ mod tests {
         let s = sort(&a, 0, false).unwrap().to_vec::<f32>().unwrap();
         assert_eq!(&s[..5], [0.0, 0.0, 1.0, 2.0, 2.0]);
         assert!(s[5].is_nan());
+        let d = sort(&a, 0, true).unwrap().to_vec::<f32>().unwrap();
+        assert_eq!(&d[..5], [2.0, 2.0, 1.0, -0.0, 0.0]);
+        assert!(d[5].is_nan());
     }
 
     #[test]
