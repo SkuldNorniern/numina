@@ -1,6 +1,6 @@
 use super::{half, le32};
 
-fn scale_min(j: usize, s: &[u8; 12]) -> (u8, u8) {
+pub(super) fn scale_min(j: usize, s: &[u8; 12]) -> (u8, u8) {
     if j < 4 {
         (s[j] & 63, s[j + 4] & 63)
     } else {

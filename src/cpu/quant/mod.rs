@@ -1,5 +1,7 @@
 //! Dequantization of GGUF block dtypes to floats.
 
+#[cfg(target_arch = "x86_64")]
+mod avx2;
 mod grids;
 mod iquants;
 mod kquants;
@@ -52,6 +54,36 @@ pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Resul
             got: bytes.len(),
         });
     }
+    if vector_rows(dtype, bytes, out) {
+        return Ok(());
+    }
+    scalar_rows(dtype, bytes, out)
+}
+
+#[cfg(target_arch = "x86_64")]
+fn vector_rows(dtype: DType, bytes: &[u8], out: &mut [f32]) -> bool {
+    if simd::level() != simd::Level::Avx2 {
+        return false;
+    }
+    // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+    unsafe {
+        match dtype {
+            DType::Q8_0 => avx2::q8_0(bytes, out),
+            DType::Q4_0 => avx2::q4_0(bytes, out),
+            DType::Q4K => avx2::q4_k(bytes, out),
+            DType::Q6K => avx2::q6_k(bytes, out),
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn vector_rows(_dtype: DType, _bytes: &[u8], _out: &mut [f32]) -> bool {
+    false
+}
+
+fn scalar_rows(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Result<()> {
     match dtype {
         DType::Q4_0 => run(bytes, out, legacy::q4_0),
         DType::Q4_1 => run(bytes, out, legacy::q4_1),
@@ -229,6 +261,32 @@ mod tests {
         check(DType::TQ1_0, oracle::tq1_0);
         check(DType::TQ2_0, oracle::tq2_0);
         check(DType::MXFP4, oracle::mxfp4);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_matches_scalar_exactly() {
+        if simd::level() != simd::Level::Avx2 {
+            return;
+        }
+        for dtype in [DType::Q8_0, DType::Q4_0, DType::Q4K, DType::Q6K] {
+            for seed in 1..60u64 {
+                let n = 5 * dtype.block_elems();
+                let bytes = random_bytes(seed * 104_729, 5 * dtype.block_bytes());
+                let (mut fast, mut slow) = (vec![0.0; n], vec![0.0; n]);
+                // SAFETY: `level()` is `Avx2`, so AVX2 was detected.
+                unsafe {
+                    match dtype {
+                        DType::Q8_0 => avx2::q8_0(&bytes, &mut fast),
+                        DType::Q4_0 => avx2::q4_0(&bytes, &mut fast),
+                        DType::Q4K => avx2::q4_k(&bytes, &mut fast),
+                        _ => avx2::q6_k(&bytes, &mut fast),
+                    }
+                }
+                scalar_rows(dtype, &bytes, &mut slow).unwrap();
+                assert!(same(&fast, &slow), "{dtype} seed {seed}");
+            }
+        }
     }
 
     #[test]
