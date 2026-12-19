@@ -1,4 +1,66 @@
 mod scalar;
+#[cfg(target_arch = "x86_64")]
+mod x86;
+
+use super::elementwise::{BinaryOp, UnaryOp};
+use super::num::Side;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Level {
+    Scalar,
+    #[cfg(target_arch = "x86_64")]
+    Avx2,
+}
+
+static LEVEL: AtomicU8 = AtomicU8::new(0);
+
+pub(super) fn level() -> Level {
+    match LEVEL.load(Ordering::Relaxed) {
+        0 => {
+            let found = detect();
+            let code = match found {
+                Level::Scalar => 1,
+                #[cfg(target_arch = "x86_64")]
+                Level::Avx2 => 2,
+            };
+            LEVEL.store(code, Ordering::Relaxed);
+            found
+        }
+        #[cfg(target_arch = "x86_64")]
+        2 => Level::Avx2,
+        _ => Level::Scalar,
+    }
+}
+
+fn detect() -> Level {
+    if std::env::var_os("NUMINA_NO_SIMD").is_some_and(|v| v == "1") {
+        return Level::Scalar;
+    }
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        return Level::Avx2;
+    }
+    Level::Scalar
+}
+
+pub(super) fn binary_f32(op: BinaryOp, a: Side<'_, f32>, b: Side<'_, f32>, out: &mut [f32]) {
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::binary(op, a, b, out) },
+        Level::Scalar => scalar::binary(op, a, b, out),
+    }
+}
+
+pub(super) fn unary_f32(op: UnaryOp, x: &[f32], out: &mut [f32]) {
+    match level() {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
+        Level::Avx2 => unsafe { x86::unary(op, x, out) },
+        Level::Scalar => scalar::unary(op, x, out),
+    }
+}
 
 pub(super) fn sum_f32(x: &[f32]) -> f32 {
     scalar::sum_f32(x)

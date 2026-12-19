@@ -189,7 +189,8 @@ macro_rules! float_ops {
                         UnaryOp::Sigmoid => 1.0 / (1.0 + (-x).exp()),
                         UnaryOp::Relu => if x < 0.0 { 0.0 } else { x },
                         UnaryOp::Gelu => {
-                            let inner = 0.797_884_560_802_865_4 * (x + 0.044_715 * x * x * x);
+                            let k = std::$ty::consts::FRAC_2_SQRT_PI * std::$ty::consts::FRAC_1_SQRT_2;
+                            let inner = k * (x + 0.044_715 * x * x * x);
                             0.5 * x * (1.0 + inner.tanh())
                         }
                         UnaryOp::Silu => x / (1.0 + (-x).exp()),
@@ -223,6 +224,18 @@ impl Num for f32 {
 
     fn from_f64(x: f64) -> Self {
         x as Self
+    }
+
+    fn binary_chunk(op: BinaryOp, a: Side<'_, Self>, b: Side<'_, Self>, out: &mut [Self]) {
+        if op == BinaryOp::Pow {
+            map2(a, b, out, |x, y| FloatOps::binary(op, x, y));
+        } else {
+            simd::binary_f32(op, a, b, out);
+        }
+    }
+
+    fn unary_chunk(op: UnaryOp, x: &[Self], out: &mut [Self]) {
+        simd::unary_f32(op, x, out);
     }
 
     fn sum_slice(x: &[Self]) -> Self {
