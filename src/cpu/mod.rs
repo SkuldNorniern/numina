@@ -23,7 +23,7 @@ mod softmax;
 mod sort;
 mod work;
 
-pub use cast::cast;
+pub use cast::{bf16_bytes_to_f32, cast, f16_bytes_to_f32, f32_to_bf16_bytes, f32_to_f16_bytes};
 pub use compare::{CompareOp, compare, eq, ge, gt, le, lt, ne, select};
 pub use elementwise::{
     BinaryOp, UnaryOp, abs, add, add_scalar, binary, binary_scalar, cos, div, div_scalar, exp,

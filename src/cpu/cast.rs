@@ -2,7 +2,7 @@ use super::simd;
 use super::work::{host_view, load};
 use crate::array::{Array, ArrayView, NdArray};
 use crate::dtype::{BFloat16, DType, Element, Float, Float16};
-use crate::error::Result;
+use crate::error::{NuminaError, Result};
 
 /// Contiguous copy of `a` converted to `dtype`.
 ///
@@ -55,6 +55,79 @@ fn narrow<H: Half>(view: &ArrayView<'_>, convert: fn(&[f32], &mut [u16])) -> Res
     Ok(out)
 }
 
+const TILE: usize = 2048;
+
+fn check_bytes(elems: usize, bytes: usize) -> Result<()> {
+    match elems.checked_mul(2) {
+        Some(expected) if expected == bytes => Ok(()),
+        expected => Err(NuminaError::ByteLength {
+            expected: expected.unwrap_or(usize::MAX),
+            got: bytes,
+        }),
+    }
+}
+
+fn widen_bytes(src: &[u8], dst: &mut [f32], convert: fn(&[u16], &mut [f32])) -> Result<()> {
+    check_bytes(dst.len(), src.len())?;
+    let mut bits = [0u16; TILE];
+    for (src, dst) in src.chunks(2 * TILE).zip(dst.chunks_mut(TILE)) {
+        let bits = &mut bits[..dst.len()];
+        for (b, s) in bits.iter_mut().zip(src.as_chunks::<2>().0) {
+            *b = u16::from_le_bytes(*s);
+        }
+        convert(bits, dst);
+    }
+    Ok(())
+}
+
+fn narrow_bytes(src: &[f32], dst: &mut [u8], convert: fn(&[f32], &mut [u16])) -> Result<()> {
+    check_bytes(src.len(), dst.len())?;
+    let mut bits = [0u16; TILE];
+    for (src, dst) in src.chunks(TILE).zip(dst.chunks_mut(2 * TILE)) {
+        let bits = &mut bits[..src.len()];
+        convert(src, bits);
+        for (d, b) in dst.as_chunks_mut::<2>().0.iter_mut().zip(bits.iter()) {
+            *d = b.to_le_bytes();
+        }
+    }
+    Ok(())
+}
+
+/// Widen little-endian `bf16` bytes to `f32`, the layout of GGUF and safetensors payloads.
+///
+/// `src` must hold exactly `2 * dst.len()` bytes, otherwise
+/// [`NuminaError::ByteLength`]. `src` may have any alignment. The result is bit-identical to
+/// [`BFloat16::to_f32`] on every element and uses SIMD where the CPU has it.
+pub fn bf16_bytes_to_f32(src: &[u8], dst: &mut [f32]) -> Result<()> {
+    widen_bytes(src, dst, simd::bf16_to_f32)
+}
+
+/// Narrow `f32` to little-endian `bf16` bytes.
+///
+/// `dst` must hold exactly `2 * src.len()` bytes, otherwise [`NuminaError::ByteLength`]. The
+/// result is bit-identical to [`BFloat16::from_f32`]: round to nearest even, NaN stays a quiet
+/// NaN, infinities are kept.
+pub fn f32_to_bf16_bytes(src: &[f32], dst: &mut [u8]) -> Result<()> {
+    narrow_bytes(src, dst, simd::f32_to_bf16)
+}
+
+/// Widen little-endian `f16` bytes to `f32`.
+///
+/// `src` must hold exactly `2 * dst.len()` bytes, otherwise [`NuminaError::ByteLength`]. `src`
+/// may have any alignment. The result is bit-identical to [`Float16::to_f32`] on every element.
+pub fn f16_bytes_to_f32(src: &[u8], dst: &mut [f32]) -> Result<()> {
+    widen_bytes(src, dst, simd::f16_to_f32)
+}
+
+/// Narrow `f32` to little-endian `f16` bytes.
+///
+/// `dst` must hold exactly `2 * src.len()` bytes, otherwise [`NuminaError::ByteLength`]. The
+/// result is bit-identical to [`Float16::from_f32`]: round to nearest even, overflow to
+/// infinity, NaN stays a quiet NaN.
+pub fn f32_to_f16_bytes(src: &[f32], dst: &mut [u8]) -> Result<()> {
+    narrow_bytes(src, dst, simd::f32_to_f16)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +162,84 @@ mod tests {
             let wide_each = each.to_dtype(DType::F32).unwrap();
             assert_eq!(wide.host_bytes(), wide_each.host_bytes());
         }
+    }
+
+    fn le_bytes(bits: impl Iterator<Item = u16>) -> Vec<u8> {
+        bits.flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn f32_probes() -> Vec<f32> {
+        let mut v = Vec::new();
+        for hi in 0..=u16::MAX {
+            for low in [0u32, 1, 0x7fff, 0x8000, 0x8001, 0xffff] {
+                v.push(f32::from_bits((u32::from(hi) << 16) | low));
+            }
+        }
+        v.extend([
+            f32::NAN,
+            -f32::NAN,
+            f32::INFINITY,
+            65504.0,
+            65520.0,
+            1e-8,
+            6e-8,
+            5.9e-8,
+        ]);
+        v
+    }
+
+    #[test]
+    fn widen_bytes_match_scalar_for_every_pattern() {
+        let all = le_bytes(0..=u16::MAX);
+        let mut got = vec![0.0f32; 65536];
+        bf16_bytes_to_f32(&all, &mut got).unwrap();
+        for (bits, g) in (0..=u16::MAX).zip(&got) {
+            assert_eq!(g.to_bits(), BFloat16::from_bits(bits).to_f32().to_bits());
+        }
+        f16_bytes_to_f32(&all, &mut got).unwrap();
+        for (bits, g) in (0..=u16::MAX).zip(&got) {
+            assert_eq!(g.to_bits(), Float16::from_bits(bits).to_f32().to_bits());
+        }
+        let mut odd = vec![0u8];
+        odd.extend_from_slice(&all[..2 * 77]);
+        let mut few = vec![0.0f32; 77];
+        bf16_bytes_to_f32(&odd[1..], &mut few).unwrap();
+        for (bits, g) in (0..77u16).zip(&few) {
+            assert_eq!(g.to_bits(), BFloat16::from_bits(bits).to_f32().to_bits());
+        }
+    }
+
+    #[test]
+    fn narrow_bytes_match_scalar() {
+        let src = f32_probes();
+        for len in [src.len(), 3, 0] {
+            let src = &src[..len];
+            let mut got = vec![0u8; 2 * len];
+            f32_to_bf16_bytes(src, &mut got).unwrap();
+            let want = le_bytes(src.iter().map(|&x| BFloat16::from_f32(x).to_bits()));
+            assert!(got == want);
+            f32_to_f16_bytes(src, &mut got).unwrap();
+            let want = le_bytes(src.iter().map(|&x| Float16::from_f32(x).to_bits()));
+            assert!(got == want);
+        }
+        let mut out = [0u8; 2];
+        f32_to_bf16_bytes(&[f32::from_bits(0x7f80_0001)], &mut out).unwrap();
+        assert!(
+            BFloat16::from_bits(u16::from_le_bytes(out))
+                .to_f32()
+                .is_nan()
+        );
+        f32_to_bf16_bytes(&[1.0 + 2.0f32.powi(-8)], &mut out).unwrap();
+        assert_eq!(out, 0x3f80u16.to_le_bytes());
+    }
+
+    #[test]
+    fn byte_helpers_reject_wrong_lengths() {
+        let err = Err(NuminaError::ByteLength {
+            expected: 4,
+            got: 3,
+        });
+        assert_eq!(bf16_bytes_to_f32(&[0; 3], &mut [0.0; 2]), err);
+        assert_eq!(f32_to_f16_bytes(&[0.0; 2], &mut [0; 3]), err);
     }
 }
