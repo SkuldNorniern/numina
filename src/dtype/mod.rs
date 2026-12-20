@@ -250,6 +250,86 @@ impl DType {
         })
     }
 
+    /// Dtype for a GGML tensor type id as stored in GGUF files, `None` when numina has no
+    /// matching dtype. These ids are not [`DType::id`].
+    pub const fn from_ggml_type(id: u32) -> Option<Self> {
+        Some(match id {
+            0 => DType::F32,
+            1 => DType::F16,
+            2 => DType::Q4_0,
+            3 => DType::Q4_1,
+            6 => DType::Q5_0,
+            7 => DType::Q5_1,
+            8 => DType::Q8_0,
+            9 => DType::Q8_1,
+            10 => DType::Q2K,
+            11 => DType::Q3K,
+            12 => DType::Q4K,
+            13 => DType::Q5K,
+            14 => DType::Q6K,
+            15 => DType::Q8K,
+            16 => DType::IQ2XXS,
+            17 => DType::IQ2XS,
+            18 => DType::IQ3XXS,
+            19 => DType::IQ1S,
+            20 => DType::IQ4NL,
+            21 => DType::IQ3S,
+            22 => DType::IQ2S,
+            23 => DType::IQ4XS,
+            24 => DType::I8,
+            25 => DType::I16,
+            26 => DType::I32,
+            27 => DType::I64,
+            28 => DType::F64,
+            29 => DType::IQ1M,
+            30 => DType::BF16,
+            34 => DType::TQ1_0,
+            35 => DType::TQ2_0,
+            39 => DType::MXFP4,
+            _ => return None,
+        })
+    }
+
+    /// GGML tensor type id for this dtype, `None` for dtypes GGML has no type for, such as
+    /// unsigned integers, `bool`, complex and the 8-bit floats.
+    pub const fn ggml_type(self) -> Option<u32> {
+        Some(match self {
+            DType::F32 => 0,
+            DType::F16 => 1,
+            DType::Q4_0 => 2,
+            DType::Q4_1 => 3,
+            DType::Q5_0 => 6,
+            DType::Q5_1 => 7,
+            DType::Q8_0 => 8,
+            DType::Q8_1 => 9,
+            DType::Q2K => 10,
+            DType::Q3K => 11,
+            DType::Q4K => 12,
+            DType::Q5K => 13,
+            DType::Q6K => 14,
+            DType::Q8K => 15,
+            DType::IQ2XXS => 16,
+            DType::IQ2XS => 17,
+            DType::IQ3XXS => 18,
+            DType::IQ1S => 19,
+            DType::IQ4NL => 20,
+            DType::IQ3S => 21,
+            DType::IQ2S => 22,
+            DType::IQ4XS => 23,
+            DType::I8 => 24,
+            DType::I16 => 25,
+            DType::I32 => 26,
+            DType::I64 => 27,
+            DType::F64 => 28,
+            DType::IQ1M => 29,
+            DType::BF16 => 30,
+            DType::TQ1_0 => 34,
+            DType::TQ2_0 => 35,
+            DType::MXFP4 => 39,
+            _ => return None,
+        })
+    }
+
     /// Static description of this dtype.
     pub const fn info(self) -> DTypeInfo {
         match self {
@@ -369,6 +449,26 @@ mod tests {
                 Err(NuminaError::UnknownDTypeId(reserved))
             );
         }
+    }
+
+    #[test]
+    fn ggml_type_ids_round_trip() {
+        let mut seen = 0;
+        for dtype in DType::ALL {
+            if let Some(id) = dtype.ggml_type() {
+                assert_eq!(DType::from_ggml_type(id), Some(dtype));
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 32);
+        let mapped = (0..64).filter(|&id| DType::from_ggml_type(id).is_some());
+        assert_eq!(mapped.count(), seen);
+        assert_eq!(DType::Q4_0.ggml_type(), Some(2));
+        assert_eq!(DType::Q6K.ggml_type(), Some(14));
+        assert_eq!(DType::BF16.ggml_type(), Some(30));
+        assert_eq!(DType::U8.ggml_type(), None);
+        assert_eq!(DType::from_ggml_type(31), None);
+        assert_eq!(DType::from_ggml_type(u32::MAX), None);
     }
 
     #[test]
