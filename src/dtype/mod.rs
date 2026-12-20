@@ -28,8 +28,10 @@ pub enum DTypeKind {
     Quantized,
 }
 
-/// Static facts about a [`DType`].
+/// Static facts about a [`DType`]. Fields can be added in minor releases, so get values from
+/// [`DType::info`] rather than a struct literal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DTypeInfo {
     /// Lowercase name.
     pub name: &'static str,
