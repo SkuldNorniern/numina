@@ -40,8 +40,8 @@ fn main() -> numina::Result<()> {
 
 ## CPU ops
 
-`numina::cpu` holds reference ops on host arrays. They are not part of the stable
-contract. Inputs are any `NdArray` with host bytes and any strided layout, outputs
+`numina::cpu` holds reference ops on host arrays. They are best effort and may change
+between releases, except `numina::cpu::quant`, which is stable API. Inputs are any `NdArray` with host bytes and any strided layout, outputs
 are new contiguous `Array`s.
 
 - Elementwise with NumPy broadcasting: `add`, `sub`, `mul`, `div`, `maximum`,
