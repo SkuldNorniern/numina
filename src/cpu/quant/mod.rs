@@ -50,8 +50,15 @@ fn run<const B: usize, const E: usize>(
 ///
 /// `bytes` must hold exactly the blocks for `out.len()` elements, so `out.len()` is a multiple
 /// of the block size of `dtype` and `bytes.len()` is `dtype.byte_len(out.len())`. Scales that
-/// are NaN or infinite flow through to the output. Only block dtypes are accepted.
+/// are NaN or infinite flow through to the output. `F32`, `F16` and `BF16` rows are widened
+/// as little-endian floats, so one call covers every GGUF tensor type.
 pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Result<()> {
+    match dtype {
+        DType::F32 => return f32_bytes_into(bytes, out),
+        DType::F16 => return super::cast::f16_bytes_to_f32(bytes, out),
+        DType::BF16 => return super::cast::bf16_bytes_to_f32(bytes, out),
+        _ => {}
+    }
     if dtype.kind() != DTypeKind::Quantized {
         return Err(NuminaError::UnsupportedDType {
             op: "dequantize_row_into",
@@ -69,6 +76,22 @@ pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Resul
         return Ok(());
     }
     scalar_rows(dtype, bytes, out)
+}
+
+fn f32_bytes_into(bytes: &[u8], out: &mut [f32]) -> Result<()> {
+    let expected = out.len().checked_mul(4).ok_or(NuminaError::ShapeOverflow {
+        dims: vec![out.len(), 4],
+    })?;
+    if bytes.len() != expected {
+        return Err(NuminaError::ByteLength {
+            expected,
+            got: bytes.len(),
+        });
+    }
+    for (o, c) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *o = f32::from_le_bytes(*c);
+    }
+    Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -244,6 +267,38 @@ mod tests {
         let mut got = vec![0.0; expected.len()];
         dequantize_row_into(dtype, &bytes, &mut got).unwrap();
         assert!(same(&got, &expected), "{dtype}");
+    }
+
+    #[test]
+    fn float_rows_widen_like_scalar_casts() {
+        let bytes = random_bytes(7, 64);
+        let mut got = [0.0f32; 16];
+        dequantize_row_into(DType::F32, &bytes, &mut got).unwrap();
+        let want: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect();
+        assert!(same(&got, &want));
+        let mut got = [0.0f32; 32];
+        dequantize_row_into(DType::F16, &bytes, &mut got).unwrap();
+        let want: Vec<f32> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| Float16::from_bits(u16::from_le_bytes(*c)).to_f32())
+            .collect();
+        assert!(same(&got, &want));
+        dequantize_row_into(DType::BF16, &bytes, &mut got).unwrap();
+        let want: Vec<f32> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| BFloat16::from_bits(u16::from_le_bytes(*c)).to_f32())
+            .collect();
+        assert!(same(&got, &want));
+        assert!(dequantize_row_into(DType::F32, &bytes[..63], &mut got[..16]).is_err());
     }
 
     #[test]
@@ -429,7 +484,7 @@ mod tests {
             })
         );
         assert!(matches!(
-            dequantize_row_into(DType::F32, &[0; 128], &mut y),
+            dequantize_row_into(DType::I32, &[0; 128], &mut y),
             Err(NuminaError::UnsupportedDType { .. })
         ));
         let a = Array::zeros(DType::Q8_0, Shape::new(vec![1, 32]).unwrap()).unwrap();
