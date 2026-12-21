@@ -1,35 +1,41 @@
 //! AVX2 int8 dot kernels. Rows run in groups of up to four inputs so each weight block is
 //! decoded once per group.
 
-use super::dot::{Q8Row, scale_min};
+use super::dot::{Q8Row, Strides, scale_min};
 use super::{half, le32};
 use crate::dtype::DType;
 use std::arch::x86_64::*;
 
-/// Runs `dtype` rows of `w` against `xs`, writing `y[i * rows + r]`.
+/// Runs `dtype` rows of `w` against `xs`, writing `y[strides.at(i, r)]`.
 ///
 /// # Safety
 /// The CPU must support AVX2 and FMA.
 #[target_feature(enable = "avx2,fma")]
-pub(super) fn rows(dtype: DType, w: &[u8], row_bytes: usize, xs: &[&Q8Row], y: &mut [f32]) {
-    let n = w.len() / row_bytes;
+pub(super) fn rows(
+    dtype: DType,
+    w: &[u8],
+    row_bytes: usize,
+    xs: &[&Q8Row],
+    y: &mut [f32],
+    strides: Strides,
+) {
     for (r, wr) in w.chunks_exact(row_bytes).enumerate() {
         for (g, group) in xs.chunks(4).enumerate() {
             let at = 4 * g;
             match group {
-                [a] => put(y, n, at, r, &row(dtype, wr, [*a])),
-                [a, b] => put(y, n, at, r, &row(dtype, wr, [*a, *b])),
-                [a, b, c] => put(y, n, at, r, &row(dtype, wr, [*a, *b, *c])),
-                [a, b, c, d] => put(y, n, at, r, &row(dtype, wr, [*a, *b, *c, *d])),
+                [a] => put(y, strides, at, r, &row(dtype, wr, [*a])),
+                [a, b] => put(y, strides, at, r, &row(dtype, wr, [*a, *b])),
+                [a, b, c] => put(y, strides, at, r, &row(dtype, wr, [*a, *b, *c])),
+                [a, b, c, d] => put(y, strides, at, r, &row(dtype, wr, [*a, *b, *c, *d])),
                 _ => {}
             }
         }
     }
 }
 
-fn put(y: &mut [f32], n: usize, first: usize, r: usize, vals: &[f32]) {
+fn put(y: &mut [f32], strides: Strides, first: usize, r: usize, vals: &[f32]) {
     for (i, v) in vals.iter().enumerate() {
-        y[(first + i) * n + r] = *v;
+        y[strides.at(first + i, r)] = *v;
     }
 }
 

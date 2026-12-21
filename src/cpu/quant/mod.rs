@@ -22,7 +22,7 @@ use crate::array::{Array, NdArray};
 use crate::dtype::{BFloat16, DType, DTypeKind, Float16};
 use crate::error::{NuminaError, Result};
 
-pub use dot::{Q8Row, dot_row, has_fast_dot, matmul, matvec};
+pub use dot::{Q8Row, dot_row, has_fast_dot, matmul, matmul_row_major, matvec};
 
 const TILE: usize = 2048;
 

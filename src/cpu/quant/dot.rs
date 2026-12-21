@@ -97,7 +97,14 @@ pub fn dot_row(dtype: DType, row: &[u8], x: &Q8Row) -> Result<f32> {
     }
     if has_fast_dot(dtype) {
         let mut out = [0.0f32];
-        rows_scalar_or_simd(dtype, row, expected, &[x], &mut out)?;
+        rows_scalar_or_simd(
+            dtype,
+            row,
+            expected,
+            &[x],
+            &mut out,
+            Strides { input: 1, row: 1 },
+        )?;
         return Ok(out[0]);
     }
     float_dot(dtype, row, x)
@@ -130,6 +137,64 @@ pub fn matmul(
     rows: Range<usize>,
     xs: &[&Q8Row],
     y: &mut [f32],
+) -> Result<()> {
+    let n = rows.len();
+    matmul_strided(
+        dtype,
+        weights,
+        cols,
+        rows,
+        xs,
+        y,
+        Strides { input: n, row: 1 },
+    )
+}
+
+/// Same results as [`matmul`] written as `y[(r - rows.start) * xs.len() + i] = W[r] . xs[i]`.
+///
+/// Each output row of `y` holds one value per input, so `y` reads as `[rows.len(), xs.len()]`
+/// without a transpose. Validation is that of [`matmul`], `y.len()` equals
+/// `xs.len() * rows.len()`.
+pub fn matmul_row_major(
+    dtype: DType,
+    weights: &[u8],
+    cols: usize,
+    rows: Range<usize>,
+    xs: &[&Q8Row],
+    y: &mut [f32],
+) -> Result<()> {
+    let k = xs.len();
+    matmul_strided(
+        dtype,
+        weights,
+        cols,
+        rows,
+        xs,
+        y,
+        Strides { input: 1, row: k },
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Strides {
+    pub(super) input: usize,
+    pub(super) row: usize,
+}
+
+impl Strides {
+    pub(super) fn at(self, input: usize, row: usize) -> usize {
+        input * self.input + row * self.row
+    }
+}
+
+fn matmul_strided(
+    dtype: DType,
+    weights: &[u8],
+    cols: usize,
+    rows: Range<usize>,
+    xs: &[&Q8Row],
+    y: &mut [f32],
+    strides: Strides,
 ) -> Result<()> {
     let row_bytes = dtype.byte_len(cols)?;
     if let Some(x) = xs.iter().find(|x| x.len() != cols) {
@@ -173,11 +238,11 @@ pub fn matmul(
         return Ok(());
     }
     if has_fast_dot(dtype) {
-        return rows_scalar_or_simd(dtype, w, row_bytes, xs, y);
+        return rows_scalar_or_simd(dtype, w, row_bytes, xs, y, strides);
     }
     for (r, wr) in w.chunks_exact(row_bytes).enumerate() {
         for (i, x) in xs.iter().enumerate() {
-            y[i * n + r] = float_dot(dtype, wr, x)?;
+            y[strides.at(i, r)] = float_dot(dtype, wr, x)?;
         }
     }
     Ok(())
@@ -189,22 +254,29 @@ fn rows_scalar_or_simd(
     row_bytes: usize,
     xs: &[&Q8Row],
     y: &mut [f32],
+    strides: Strides,
 ) -> Result<()> {
     #[cfg(target_arch = "x86_64")]
     if simd::level() == simd::Level::Avx2 {
         // SAFETY: `level()` is `Avx2` only after AVX2 and FMA were detected.
-        unsafe { dot_avx2::rows(dtype, w, row_bytes, xs, y) };
+        unsafe { dot_avx2::rows(dtype, w, row_bytes, xs, y, strides) };
         return Ok(());
     }
-    rows_scalar(dtype, w, row_bytes, xs, y);
+    rows_scalar(dtype, w, row_bytes, xs, y, strides);
     Ok(())
 }
 
-fn rows_scalar(dtype: DType, w: &[u8], row_bytes: usize, xs: &[&Q8Row], y: &mut [f32]) {
-    let n = w.len() / row_bytes;
+fn rows_scalar(
+    dtype: DType,
+    w: &[u8],
+    row_bytes: usize,
+    xs: &[&Q8Row],
+    y: &mut [f32],
+    strides: Strides,
+) {
     for (r, wr) in w.chunks_exact(row_bytes).enumerate() {
         for (i, x) in xs.iter().enumerate() {
-            y[i * n + r] = scalar_row(dtype, wr, x);
+            y[strides.at(i, r)] = scalar_row(dtype, wr, x);
         }
     }
 }
@@ -554,6 +626,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn row_major_is_transposed_matmul() {
+        let (rows, cols, k) = (6, 512, 5);
+        let inputs: Vec<Q8Row> = (0..k)
+            .map(|i| {
+                let mut s = 90 + i as u64;
+                quantized(&(0..cols).map(|_| unit(&mut s)).collect::<Vec<_>>())
+            })
+            .collect();
+        let xs: Vec<&Q8Row> = inputs.iter().collect();
+        let range = 1..rows - 1;
+        let n = range.len();
+        for dtype in FAST.into_iter().chain([DType::Q4_0, DType::F16]) {
+            let w = weights(dtype, rows, cols, 80 + u64::from(dtype.id()));
+            let mut a = vec![0.0f32; k * n];
+            let mut b = vec![0.0f32; k * n];
+            matmul(dtype, &w, cols, range.clone(), &xs, &mut a).unwrap();
+            matmul_row_major(dtype, &w, cols, range.clone(), &xs, &mut b).unwrap();
+            for r in 0..n {
+                for i in 0..k {
+                    assert_eq!(b[r * k + i], a[i * n + r], "{dtype} r={r} i={i}");
+                }
+            }
+            assert!(matches!(
+                matmul_row_major(dtype, &w, cols, range.clone(), &xs, &mut b[1..]),
+                Err(NuminaError::ShapeMismatch { .. })
+            ));
+        }
+    }
+
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn avx2_matches_scalar() {
@@ -573,9 +675,13 @@ mod tests {
             let row = dtype.byte_len(cols).unwrap();
             let mut fast = vec![0.0f32; rows * xs.len()];
             let mut slow = fast.clone();
+            let strides = Strides {
+                input: rows,
+                row: 1,
+            };
             // SAFETY: the level check above means AVX2 and FMA are present.
-            unsafe { dot_avx2::rows(dtype, &w, row, &xs, &mut fast) };
-            rows_scalar(dtype, &w, row, &xs, &mut slow);
+            unsafe { dot_avx2::rows(dtype, &w, row, &xs, &mut fast, strides) };
+            rows_scalar(dtype, &w, row, &xs, &mut slow, strides);
             for (i, (a, b)) in fast.iter().zip(&slow).enumerate() {
                 let (r, k) = (i % rows, i / rows);
                 let (_, mag) = reference(dtype, &w[r * row..(r + 1) * row], &inputs[k].raw);
