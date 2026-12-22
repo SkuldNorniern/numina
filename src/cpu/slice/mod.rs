@@ -5,5 +5,7 @@
 //! `libm`-backed `exp`, `ln`, `powf` and `sin_cos`. Each function states its order.
 
 mod matvec;
+mod softmax;
 
 pub use matvec::matvec;
+pub use softmax::{log_softmax, softmax};
