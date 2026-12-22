@@ -29,6 +29,7 @@ mod num;
 pub mod quant;
 mod reduce;
 mod simd;
+pub mod slice;
 mod softmax;
 mod sort;
 mod work;

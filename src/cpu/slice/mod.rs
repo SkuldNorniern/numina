@@ -1,0 +1,9 @@
+//! `f32` kernels over plain slices, writing into caller buffers without allocating an `Array`.
+//!
+//! Every reduction here runs in one fixed order that does not depend on the SIMD level or the
+//! thread count, so results are bit-identical across machines with IEEE `f32` and the same
+//! `libm`-backed `exp`, `ln`, `powf` and `sin_cos`. Each function states its order.
+
+mod matvec;
+
+pub use matvec::matvec;
