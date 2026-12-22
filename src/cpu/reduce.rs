@@ -220,14 +220,16 @@ pub fn prod(a: &(impl NdArray + ?Sized), axes: &[usize], keepdim: bool) -> Resul
     reduce(ReduceOp::Prod, a, axes, keepdim)
 }
 
-/// Index of the first maximum along `axis` as `i64`. The first NaN wins when present. An empty
-/// axis is an error unless the result is empty too.
+/// Index of the first maximum along `axis` as `i64`. Ties keep the lowest index, and `-0.0` ties
+/// with `0.0`. The first NaN of either sign wins when present. An empty axis is an error unless
+/// the result is empty too.
 pub fn argmax(a: &(impl NdArray + ?Sized), axis: usize, keepdim: bool) -> Result<Array> {
     arg_reduce(true, a, axis, keepdim)
 }
 
-/// Index of the first minimum along `axis` as `i64`. The first NaN wins when present. An empty
-/// axis is an error unless the result is empty too.
+/// Index of the first minimum along `axis` as `i64`. Ties keep the lowest index, and `-0.0` ties
+/// with `0.0`. The first NaN of either sign wins when present. An empty axis is an error unless
+/// the result is empty too.
 pub fn argmin(a: &(impl NdArray + ?Sized), axis: usize, keepdim: bool) -> Result<Array> {
     arg_reduce(false, a, axis, keepdim)
 }
