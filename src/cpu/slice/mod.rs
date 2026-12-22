@@ -8,10 +8,12 @@ mod activation;
 mod matvec;
 mod norm;
 mod rope;
+mod select;
 mod softmax;
 
 pub use activation::{sigmoid, silu, softplus};
 pub use matvec::matvec;
 pub use norm::{l2_norm, rms_norm, rms_norm_in_place};
 pub use rope::{RopeLayout, rope};
+pub use select::{argmax_last, top_k};
 pub use softmax::{log_softmax, softmax};
