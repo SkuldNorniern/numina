@@ -41,6 +41,16 @@ impl BFloat16 {
         BFloat16(bits)
     }
 
+    /// Create a `BFloat16` from its two little-endian bytes.
+    pub fn from_le_bytes(bytes: [u8; 2]) -> Self {
+        BFloat16(u16::from_le_bytes(bytes))
+    }
+
+    /// Return the two little-endian bytes of the raw bits.
+    pub fn to_le_bytes(self) -> [u8; 2] {
+        self.0.to_le_bytes()
+    }
+
     /// Return the raw bits.
     pub fn to_bits(self) -> u16 {
         self.0
@@ -73,6 +83,8 @@ mod tests {
         // BFloat16 has less precision, so it won't be exactly equal
         assert!((back_to_f32 - original).abs() < 0.01); // Should be reasonably close
         assert_eq!(BFloat16::from_bits(bf16.to_bits()), bf16);
+        assert_eq!(BFloat16::from_le_bytes([0x50, 0x40]).to_f32(), 3.25);
+        assert_eq!(BFloat16::from_le_bytes(bf16.to_le_bytes()), bf16);
     }
 
     #[test]

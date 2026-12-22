@@ -29,6 +29,16 @@ impl Float16 {
         Float16(bits)
     }
 
+    /// Create a `Float16` from its two little-endian bytes.
+    pub fn from_le_bytes(bytes: [u8; 2]) -> Self {
+        Float16(u16::from_le_bytes(bytes))
+    }
+
+    /// Return the two little-endian bytes of the raw bits.
+    pub fn to_le_bytes(self) -> [u8; 2] {
+        self.0.to_le_bytes()
+    }
+
     /// Return the raw IEEE-754 bits.
     pub fn to_bits(self) -> u16 {
         self.0
@@ -131,6 +141,8 @@ mod tests {
         for bits in 0..=u16::MAX {
             let half = Float16(bits);
             let wide = half.to_f32();
+            assert_eq!(Float16::from_le_bytes(half.to_le_bytes()), half);
+            assert_eq!(half.to_le_bytes(), bits.to_le_bytes());
             if wide.is_nan() {
                 assert!(Float16::from(wide).to_f32().is_nan());
                 assert_eq!(Float16::from(wide).0 & 0x8000, bits & 0x8000);
