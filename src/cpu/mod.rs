@@ -6,7 +6,8 @@
 //! [`dequantize_row_into`], [`quant::dot_row`], [`quant::matvec`],
 //! [`quant::matmul`] and [`quant::Q8Row`] keep their signatures and results within 0.x minor
 //! releases, and the byte casts [`bf16_bytes_to_f32`], [`f32_to_bf16_bytes`],
-//! [`f16_bytes_to_f32`] and [`f32_to_f16_bytes`] are bit-exact by contract.
+//! [`f16_bytes_to_f32`], [`f32_to_f16_bytes`], [`f32_bytes_to_f32`] and [`u32_bytes_to_u32`] are
+//! bit-exact by contract.
 //!
 //! Every other op here is a reference implementation, best effort. It exists to check other
 //! backends and to run small workloads. Names, signatures, rounding details and performance may
@@ -32,7 +33,10 @@ mod softmax;
 mod sort;
 mod work;
 
-pub use cast::{bf16_bytes_to_f32, cast, f16_bytes_to_f32, f32_to_bf16_bytes, f32_to_f16_bytes};
+pub use cast::{
+    bf16_bytes_to_f32, cast, f16_bytes_to_f32, f32_bytes_to_f32, f32_to_bf16_bytes,
+    f32_to_f16_bytes, u32_bytes_to_u32,
+};
 pub use compare::{CompareOp, compare, eq, ge, gt, le, lt, ne, select};
 pub use elementwise::{
     BinaryOp, UnaryOp, abs, add, add_scalar, binary, binary_scalar, cos, div, div_scalar, exp,

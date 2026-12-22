@@ -54,7 +54,7 @@ fn run<const B: usize, const E: usize>(
 /// as little-endian floats, so one call covers every GGUF tensor type.
 pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Result<()> {
     match dtype {
-        DType::F32 => return f32_bytes_into(bytes, out),
+        DType::F32 => return super::cast::f32_bytes_to_f32(bytes, out),
         DType::F16 => return super::cast::f16_bytes_to_f32(bytes, out),
         DType::BF16 => return super::cast::bf16_bytes_to_f32(bytes, out),
         _ => {}
@@ -76,22 +76,6 @@ pub fn dequantize_row_into(dtype: DType, bytes: &[u8], out: &mut [f32]) -> Resul
         return Ok(());
     }
     scalar_rows(dtype, bytes, out)
-}
-
-fn f32_bytes_into(bytes: &[u8], out: &mut [f32]) -> Result<()> {
-    let expected = out.len().checked_mul(4).ok_or(NuminaError::ShapeOverflow {
-        dims: vec![out.len(), 4],
-    })?;
-    if bytes.len() != expected {
-        return Err(NuminaError::ByteLength {
-            expected,
-            got: bytes.len(),
-        });
-    }
-    for (o, c) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
-        *o = f32::from_le_bytes(*c);
-    }
-    Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]

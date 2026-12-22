@@ -128,6 +128,38 @@ pub fn f32_to_f16_bytes(src: &[f32], dst: &mut [u8]) -> Result<()> {
     narrow_bytes(src, dst, simd::f32_to_f16)
 }
 
+fn decode_words<T>(src: &[u8], dst: &mut [T], from: fn([u8; 4]) -> T) -> Result<()> {
+    match dst.len().checked_mul(4) {
+        Some(expected) if expected == src.len() => {}
+        expected => {
+            return Err(NuminaError::ByteLength {
+                expected: expected.unwrap_or(usize::MAX),
+                got: src.len(),
+            });
+        }
+    }
+    for (d, s) in dst.iter_mut().zip(src.as_chunks::<4>().0) {
+        *d = from(*s);
+    }
+    Ok(())
+}
+
+/// Copy little-endian `f32` bytes into `dst`, bit for bit.
+///
+/// `src` must hold exactly `4 * dst.len()` bytes, otherwise [`NuminaError::ByteLength`]. `src`
+/// may have any alignment. NaN payloads are kept.
+pub fn f32_bytes_to_f32(src: &[u8], dst: &mut [f32]) -> Result<()> {
+    decode_words(src, dst, f32::from_le_bytes)
+}
+
+/// Copy little-endian `u32` bytes into `dst`.
+///
+/// `src` must hold exactly `4 * dst.len()` bytes, otherwise [`NuminaError::ByteLength`]. `src`
+/// may have any alignment.
+pub fn u32_bytes_to_u32(src: &[u8], dst: &mut [u32]) -> Result<()> {
+    decode_words(src, dst, u32::from_le_bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +273,24 @@ mod tests {
         });
         assert_eq!(bf16_bytes_to_f32(&[0; 3], &mut [0.0; 2]), err);
         assert_eq!(f32_to_f16_bytes(&[0.0; 2], &mut [0; 3]), err);
+        let err = Err(NuminaError::ByteLength {
+            expected: 8,
+            got: 7,
+        });
+        assert_eq!(f32_bytes_to_f32(&[0; 7], &mut [0.0; 2]), err);
+        assert_eq!(u32_bytes_to_u32(&[0; 7], &mut [0; 2]), err);
+    }
+
+    #[test]
+    fn word_bytes_decode_little_endian_at_any_offset() {
+        let words = [0x3f80_0000u32, 0x7fc0_1234, 0xdead_beef];
+        let mut bytes = vec![0u8];
+        bytes.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+        let mut u = [0u32; 3];
+        u32_bytes_to_u32(&bytes[1..], &mut u).unwrap();
+        assert_eq!(u, words);
+        let mut f = [0.0f32; 3];
+        f32_bytes_to_f32(&bytes[1..], &mut f).unwrap();
+        assert_eq!(f.map(f32::to_bits), words);
     }
 }
