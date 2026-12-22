@@ -4,8 +4,10 @@
 //! thread count, so results are bit-identical across machines with IEEE `f32` and the same
 //! `libm`-backed `exp`, `ln`, `powf` and `sin_cos`. Each function states its order.
 
+mod activation;
 mod matvec;
 mod softmax;
 
+pub use activation::{sigmoid, silu, softplus};
 pub use matvec::matvec;
 pub use softmax::{log_softmax, softmax};
