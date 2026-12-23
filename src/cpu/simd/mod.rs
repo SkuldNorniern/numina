@@ -176,6 +176,7 @@ pub(super) fn f32_to_bf16(src: &[f32], dst: &mut [u16]) {
 
 #[cfg(test)]
 pub(super) mod testing {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     pub fn samples(seed: u32, n: usize) -> Vec<f32> {
         let specials = [
             0.0,
