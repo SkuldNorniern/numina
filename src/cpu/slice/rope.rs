@@ -1,7 +1,8 @@
 use crate::error::{NuminaError, Result};
 
 /// Which elements of a head form a rotated pair.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RopeLayout {
     /// Pair `i` is `(x[i], x[i + dims / 2])`, the NeoX and Qwen layout.
     HalfSplit,
