@@ -59,5 +59,5 @@ Rust 1.88.
 
 ## License
 
-Apache-2.0. The quantization grid tables in `src/cpu/quant/grids.rs` come from ggml
-(MIT, see `LICENSE-ggml`).
+Apache-2.0 AND MIT. The crate is Apache-2.0 (`LICENSE`), except
+`src/cpu/quant/grids.rs`, which is MIT, from ggml (`LICENSE-ggml`).
