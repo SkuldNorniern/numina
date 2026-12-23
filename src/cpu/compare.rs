@@ -7,7 +7,7 @@ use crate::error::{NuminaError, Result};
 use crate::layout::{Shape, broadcast_shapes};
 
 /// Comparison producing a bool array.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CompareOp {
     /// `a == b`.

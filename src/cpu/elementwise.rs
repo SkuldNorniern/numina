@@ -7,7 +7,7 @@ use crate::layout::{Shape, broadcast_shapes};
 use std::borrow::Cow;
 
 /// Binary elementwise operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BinaryOp {
     /// `a + b`.
@@ -41,7 +41,7 @@ impl BinaryOp {
 }
 
 /// Unary elementwise operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UnaryOp {
     /// Negation, wrapping for integers.
