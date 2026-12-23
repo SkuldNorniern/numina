@@ -3,13 +3,13 @@ name = "numina"
 version = "0.0.2"
 edition = "2024"
 rust-version = "1.88"
-description = "Backend-agnostic array library for high-performance computing in Rust"
+description = "Backend-agnostic array and dtype library: strided layouts, GGUF block types and CPU reference ops"
 license = "Apache-2.0"
 repository = "https://github.com/SkuldNorniern/numina"
 documentation = "https://docs.rs/numina"
-keywords = ["array", "tensor", "ndarray", "numerical"]
+keywords = ["array", "tensor", "ndarray", "dtype", "gguf"]
 categories = ["science", "mathematics", "data-structures"]
 readme = "README.md"
-exclude = [".github", ".gitignore"]
+include = ["/src", "/README.md", "/LICENSE", "/LICENSE-ggml"]
 
 [dependencies]
