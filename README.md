@@ -1,11 +1,30 @@
 # Numina
 
-Backend-agnostic array contract for Rust, with no dependencies.
+Backend-agnostic array and dtype library for Rust, with no dependencies.
 
 Numina defines dtypes, strided layouts and the `NdArray` trait that other crates
-implement for their own tensors, including device-backed ones. It also ships a
-host `Array` and a borrowed `ArrayView` for reading bytes you do not own, such as
-a memory-mapped GGUF file.
+implement for their own tensors, including device-backed ones. It also has a host
+`Array`, a borrowed `ArrayView` for bytes you do not own (such as a memory-mapped GGUF
+file), and CPU reference ops.
+
+## Dtypes
+
+- Floats: `F16`, `BF16`, `F32`, `F64`, `F8E4M3FN`, `F8E5M2`
+- Integers: `I8` to `I64`, `U8` to `U64`, and `Bool`
+- Complex: `Complex32`, `Complex64`, `Complex128`
+- GGUF block types: `Q4_0` to `Q8K`, `IQ1S` to `IQ4XS`, `TQ1_0`, `TQ2_0`, `MXFP4`
+
+Dtype ids are stable and safe to serialize.
+
+## Main types
+
+- `DType`, and the `Float16`, `BFloat16`, `Float8E4M3Fn` and `Float8E5M2` value types
+- `Shape` and `Layout`: element strides and an offset. `permute`, `slice`,
+  `broadcast_to` and `reshape` are views and never copy.
+- `NdArray`: dtype, layout, location and optional host bytes
+- `Array`: owned, 64-byte aligned host storage shared by its views
+- `ArrayView`: the same read API over borrowed bytes
+- `NuminaError`: the one error type. Library code does not panic on bad input.
 
 ## Example
 
@@ -25,54 +44,20 @@ fn main() -> numina::Result<()> {
 }
 ```
 
-## Contents
-
-- `DType`: stable ids, element sizes, and GGUF block types such as `Q4_0` or `Q6K`
-  with exact block sizes. Rust types map to dtypes through `Element`.
-- `Shape` and `Layout`: element strides plus an offset. `permute`, `slice`,
-  `broadcast_to` and `reshape` are views and never copy.
-- `NdArray`: dtype, layout, location and optional host bytes. It never requires
-  host access.
-- `Array`: owned, 64-byte aligned host storage shared by its views.
-- `ArrayView`: the same read API over borrowed bytes, with bounds checked up front.
-- `Float16`, `BFloat16`, `Float8E4M3Fn`, `Float8E5M2`: 16 and 8 bit float types
-  that round to nearest even.
-
 ## CPU ops
 
-`numina::cpu` holds reference ops on host arrays. They are best effort and may change
-between releases, except `numina::cpu::quant`, which is stable API. Inputs are any `NdArray` with host bytes and any strided layout, outputs
-are new contiguous `Array`s.
+`numina::cpu` has broadcasting elementwise ops, reductions, `matmul`, softmax, sort and
+casts over any host `NdArray`. `cpu::quant` dequantizes every GGUF block type and does
+quantized dot products. `cpu::slice` has `f32` kernels over plain slices that do not
+allocate and sum in a fixed order. `cpu::quant` and the byte casts are stable API, the
+other ops are reference code and may change. x86_64 uses AVX2 and FMA, aarch64 uses NEON,
+picked at runtime with a scalar fallback. `NUMINA_NO_SIMD=1` forces the scalar path.
 
-- Elementwise with NumPy broadcasting: `add`, `sub`, `mul`, `div`, `maximum`,
-  `minimum`, `pow`, each with a `_scalar` variant.
-- Unary: `neg`, `abs`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tanh`, `sigmoid`,
-  `relu`, `gelu` (tanh approximation), `silu`.
-- `eq`, `ne`, `lt`, `le`, `gt`, `ge` give bool arrays, `select` is NumPy `where`.
-- `sum`, `mean`, `max`, `min`, `prod` over an axis list with `keepdim`, and
-  `argmax`, `argmin` over one axis.
-- `matmul` with batch broadcasting and NumPy rules for 1-D operands.
-- `cast`, `softmax`, `log_softmax`, `sort`, `argsort`.
-- `dequantize` turns any GGUF block dtype (Q4_0 to Q8_K, IQ1 to IQ4, TQ1_0, TQ2_0, MXFP4)
-  into `f32`, `f16` or `bf16`, and `dequantize_row_into` fills a caller buffer from raw
-  block bytes without allocating. Q8_1 decodes as `d * q`. AVX2 covers Q8_0, Q4_0, Q4_K and Q6_K.
-- `numina::cpu::slice` works on `&[f32]` with caller buffers and no `Array`: threaded
-  `matvec`, `softmax`, `log_softmax`, `rms_norm`, `l2_norm`, `rope`, `silu`, `sigmoid`,
-  `softplus`, `top_k` and `argmax_last`. Reductions sum in index order, independent of SIMD
-  level and thread count.
-- `f16_bytes_to_f32`, `bf16_bytes_to_f32`, `f32_bytes_to_f32` and `u32_bytes_to_u32` decode
-  little-endian bytes at any alignment.
+## MSRV
 
-`f16`, `bf16` and the 8-bit floats compute in `f32` and round once. Integers wrap.
-`f32` uses AVX2 and FMA on x86_64 (F16C for `f16` casts) and NEON on aarch64,
-chosen at runtime, with a scalar fallback. Set `NUMINA_NO_SIMD=1` to force the
-scalar path.
-
-Every fallible call returns `NuminaError`. Library code does not panic on bad
-input.
+Rust 1.88.
 
 ## License
 
-Apache-2.0
-
-Third party: the quantization grid tables in `src/cpu/quant/grids.rs` come from ggml (MIT, see `LICENSE-ggml`).
+Apache-2.0. The quantization grid tables in `src/cpu/quant/grids.rs` come from ggml
+(MIT, see `LICENSE-ggml`).
