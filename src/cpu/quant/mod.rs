@@ -1,10 +1,11 @@
 //! Dequantization of GGUF block dtypes to floats, and dot products of quantized weight rows.
 //!
 //! This module is stable API. [`dequantize`], [`dequantize_row_into`], [`dot_row`], [`matvec`],
-//! [`matmul`], [`matmul_row_major`], [`Q8Row`] and [`has_fast_dot`] keep their signatures, and
-//! dequantized values are exact `f32` results of the GGML reference formulas, identical on every
-//! CPU path. Dot products with an int8 kernel quantize the activations to `Q8Row` first, so
-//! their results differ from a full `f32` dot by that rounding, and that rounding is fixed too.
+//! [`matmul_input_major`], [`matmul_weight_major`], [`Q8Row`] and [`has_fast_dot`] keep their
+//! signatures, and dequantized values are exact `f32` results of the GGML reference formulas,
+//! identical on every CPU path. Dot products with an int8 kernel quantize the activations to
+//! `Q8Row` first, so their results differ from a full `f32` dot by that rounding, and that
+//! rounding is fixed too.
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
@@ -22,7 +23,7 @@ use crate::array::{Array, NdArray};
 use crate::dtype::{BFloat16, DType, DTypeKind, Float16};
 use crate::error::{NuminaError, Result};
 
-pub use dot::{Q8Row, dot_row, has_fast_dot, matmul, matmul_row_major, matvec};
+pub use dot::{Q8Row, dot_row, has_fast_dot, matmul_input_major, matmul_weight_major, matvec};
 
 const TILE: usize = 2048;
 

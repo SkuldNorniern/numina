@@ -11,7 +11,7 @@ use std::ops::Range;
 
 const SCRATCH: usize = 2048;
 
-/// Activation row quantized in blocks of 32 for [`dot_row`], [`matvec`] and [`matmul`].
+/// Activation row quantized in blocks of 32 for [`dot_row`], [`matvec`] and the matmuls.
 ///
 /// Each block keeps its `i8` values, an `f32` scale `amax / 127`, the exact `f32` sum of the
 /// inputs and the `i32` sum of the `i8` values. Values round half to even. The input is also kept
@@ -122,15 +122,16 @@ pub fn matvec(
     x: &Q8Row,
     y: &mut [f32],
 ) -> Result<()> {
-    matmul(dtype, weights, cols, rows, &[x], y)
+    matmul_input_major(dtype, weights, cols, rows, &[x], y)
 }
 
 /// `y[i * rows.len() + (r - rows.start)] = W[r] . xs[i]` for every input in `xs`.
 ///
-/// Same layout as [`matvec`] with one result block per input. Each weight row is read once for
+/// `y` reads as `[xs.len(), rows.len()]`, the layout of [`matvec`] with one result block per
+/// input. Each weight row is read once for
 /// all inputs, and every result equals the one [`matvec`] gives for that input alone.
 /// `y.len()` equals `xs.len() * rows.len()`.
-pub fn matmul(
+pub fn matmul_input_major(
     dtype: DType,
     weights: &[u8],
     cols: usize,
@@ -150,12 +151,13 @@ pub fn matmul(
     )
 }
 
-/// Same results as [`matmul`] written as `y[(r - rows.start) * xs.len() + i] = W[r] . xs[i]`.
+/// Same results as [`matmul_input_major`] written as
+/// `y[(r - rows.start) * xs.len() + i] = W[r] . xs[i]`.
 ///
-/// Each output row of `y` holds one value per input, so `y` reads as `[rows.len(), xs.len()]`
-/// without a transpose. Validation is that of [`matmul`], `y.len()` equals
+/// `y` reads as `[rows.len(), xs.len()]`, one value per input for each weight row, without a
+/// transpose. Validation is that of [`matmul_input_major`], `y.len()` equals
 /// `xs.len() * rows.len()`.
-pub fn matmul_row_major(
+pub fn matmul_weight_major(
     dtype: DType,
     weights: &[u8],
     cols: usize,
@@ -613,7 +615,7 @@ mod tests {
                 let range = 1..rows - 1;
                 let n = range.len();
                 let mut all = vec![0.0f32; k * n];
-                matmul(dtype, &w, cols, range.clone(), &xs, &mut all).unwrap();
+                matmul_input_major(dtype, &w, cols, range.clone(), &xs, &mut all).unwrap();
                 for (i, x) in xs.iter().enumerate() {
                     let mut one = vec![0.0f32; n];
                     matvec(dtype, &w, cols, range.clone(), x, &mut one).unwrap();
@@ -627,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn row_major_is_transposed_matmul() {
+    fn weight_major_is_transposed_input_major() {
         let (rows, cols, k) = (6, 512, 5);
         let inputs: Vec<Q8Row> = (0..k)
             .map(|i| {
@@ -642,15 +644,15 @@ mod tests {
             let w = weights(dtype, rows, cols, 80 + u64::from(dtype.id()));
             let mut a = vec![0.0f32; k * n];
             let mut b = vec![0.0f32; k * n];
-            matmul(dtype, &w, cols, range.clone(), &xs, &mut a).unwrap();
-            matmul_row_major(dtype, &w, cols, range.clone(), &xs, &mut b).unwrap();
+            matmul_input_major(dtype, &w, cols, range.clone(), &xs, &mut a).unwrap();
+            matmul_weight_major(dtype, &w, cols, range.clone(), &xs, &mut b).unwrap();
             for r in 0..n {
                 for i in 0..k {
                     assert_eq!(b[r * k + i], a[i * n + r], "{dtype} r={r} i={i}");
                 }
             }
             assert!(matches!(
-                matmul_row_major(dtype, &w, cols, range.clone(), &xs, &mut b[1..]),
+                matmul_weight_major(dtype, &w, cols, range.clone(), &xs, &mut b[1..]),
                 Err(NuminaError::ShapeMismatch { .. })
             ));
         }

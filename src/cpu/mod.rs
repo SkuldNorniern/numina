@@ -3,9 +3,9 @@
 //! # Stability
 //!
 //! [`quant`] is stable API: [`dequantize`], [`dequantize_row_into`], [`quant::dot_row`],
-//! [`quant::matvec`], [`quant::matmul`], [`quant::matmul_row_major`], [`quant::has_fast_dot`]
-//! and [`quant::Q8Row`] keep their signatures and results within 0.x minor releases, and the
-//! byte casts [`bf16_bytes_to_f32`], [`f32_to_bf16_bytes`], [`f16_bytes_to_f32`],
+//! [`quant::matvec`], [`quant::matmul_input_major`], [`quant::matmul_weight_major`],
+//! [`quant::has_fast_dot`] and [`quant::Q8Row`] keep their signatures and results within 0.x
+//! minor releases, and the byte casts [`bf16_bytes_to_f32`], [`f32_to_bf16_bytes`], [`f16_bytes_to_f32`],
 //! [`f32_to_f16_bytes`], [`f32_bytes_to_f32`] and [`u32_bytes_to_u32`] are bit-exact by contract.
 //!
 //! Every other op here is a reference implementation, best effort. It exists to check other
