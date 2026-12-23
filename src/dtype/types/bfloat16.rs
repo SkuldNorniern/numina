@@ -64,6 +64,18 @@ impl BFloat16 {
     }
 }
 
+impl From<f32> for BFloat16 {
+    fn from(x: f32) -> Self {
+        Self::from_f32(x)
+    }
+}
+
+impl From<BFloat16> for f32 {
+    fn from(x: BFloat16) -> Self {
+        x.to_f32()
+    }
+}
+
 impl fmt::Display for BFloat16 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.to_f32())
